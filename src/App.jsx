@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
 import ContractSettings from "./contracts/ContractSettings.jsx";
+import Contracts from "./contracts/Contracts.jsx";
 
 // ─── 新竹模組共用常數（HsinchuApp 使用）─────────────────────────────────────
 const _inp={border:"1.5px solid #E8E8E8",borderRadius:8,padding:"9px 12px",fontSize:14,color:"#1a1a2e",outline:"none",width:"100%",boxSizing:"border-box",background:"#fff"};
@@ -218,7 +219,7 @@ const ROLE_PERMS = {
   clerk:     ["invoice-form","projects"],
   manager:   ["dashboard","invoice-form","projects","vendors"],
   finance:   ["dashboard","invoice-form","projects","csv"],
-  admin:     ["dashboard","invoice-form","projects","vendors","csv","users","contract-settings"],
+  admin:     ["dashboard","invoice-form","projects","vendors","csv","users","contracts","contract-settings"],
 };
 const defaultPageFor = (role) => ROLE_PERMS[role]?.includes("dashboard") ? "dashboard" : (ROLE_PERMS[role]?.[0] || "dashboard");
 const STATUS_COLOR = {
@@ -3074,7 +3075,8 @@ export default function App() {
     {id:"dashboard",label:"儀表板",icon:"📊"},{id:"invoice-form",label:"申請發票",icon:"📄"},
     {id:"projects",label:"進度",icon:"🧾"},{id:"vendors",label:"廠商管理",icon:"🏢"},
     {id:"csv",label:"銀行對賬",icon:"🏦"},{id:"users",label:"帳號管理",icon:"👥"},
-    {id:"contract-settings",label:"合約設定",icon:"🔏"},
+    // 合約用印：檔案服務（第 2B 期）完成前只開給 admin
+    {id:"contracts",label:"合約用印",icon:"📑"},{id:"contract-settings",label:"合約設定",icon:"🔏"},
   ];
   const navItems = ALL_NAV.filter(item => canAccess(item.id));
 
@@ -3147,6 +3149,7 @@ export default function App() {
               {page==="vendors"      &&canAccess("vendors")     &&<VendorManagement vendors={vendors} setVendors={setVendors} canEdit={currentUser.role==="finance"||currentUser.role==="admin"}/>}
               {page==="csv"          &&canAccess("csv")         &&<CSVReconcile projects={projectsWithStatus} vendors={vendors} setProjects={setProjectsWithDb}/>}
               {page==="users"        &&canAccess("users")       &&<UserManagement users={users} setUsers={setUsers} currentUser={currentUser}/>}
+              {page==="contracts"&&canAccess("contracts")&&<Contracts supa={supa} currentUser={currentUser}/>}
               {page==="contract-settings"&&canAccess("contract-settings")&&<ContractSettings supa={supa} users={users}/>}
             </>
           )}

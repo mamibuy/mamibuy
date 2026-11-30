@@ -73,6 +73,14 @@
   ```
 - 本機測試：`scripts/test-contract-local.mjs` 77 項，跑之前先 `supabase db reset --local`。
 
+### 合約用印第 2A 期：申請與簽核（`supabase/migrations/20261201000000_contract_phase2a.sql`，正式環境還沒執行）
+
+- 只新增 `contracts`、`contract_steps`；登入者只能讀，所有異動走 `contract_*` 函式，且要帶版號 `rev`。
+- 讀：草稿只有申請人；送出後＝申請人、輪到的簽核人、簽過的人、管理部、admin；保管人從待用印開始看得到。
+- admin 沒有被指定職務就不能簽。編號只有 service_role 能寫，沒有編號不能用印。
+- 合約檔本體不進資料庫，只記檔名與 SHA-256。
+- 本機測試：`scripts/test-contract2-local.mjs` 151 項。
+
 ## 正式環境上線步驟（每一步都要你確認後再做）
 
 **事前**
