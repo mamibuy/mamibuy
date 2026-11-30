@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
+import ContractSettings from "./contracts/ContractSettings.jsx";
 
 // ─── 新竹模組共用常數（HsinchuApp 使用）─────────────────────────────────────
 const _inp={border:"1.5px solid #E8E8E8",borderRadius:8,padding:"9px 12px",fontSize:14,color:"#1a1a2e",outline:"none",width:"100%",boxSizing:"border-box",background:"#fff"};
@@ -210,14 +211,14 @@ const ITEMS_CATALOG = [
   {label:"租金收入"},{label:"顧問費"},{label:"廣告服務收入"},{label:"稿費"},
   {label:"訂閱收入"},{label:"單次購買收入"},{label:"授權費"},{label:"團購分潤"},{label:"代收代付"},
 ];
-const COMPANIES = ["紳太","匯太","和和研"];
+let COMPANIES = ["紳太","匯太","和和研"]; // 登入後改用資料庫 companies 表；讀不到就用這份
 const ROLES = {applicant:"申請者",manager:"公司主管",finance:"財務部",admin:"管理員",clerk:"行政"};
 const ROLE_PERMS = {
   applicant: ["invoice-form","projects"],
   clerk:     ["invoice-form","projects"],
   manager:   ["dashboard","invoice-form","projects","vendors"],
   finance:   ["dashboard","invoice-form","projects","csv"],
-  admin:     ["dashboard","invoice-form","projects","vendors","csv","users"],
+  admin:     ["dashboard","invoice-form","projects","vendors","csv","users","contract-settings"],
 };
 const defaultPageFor = (role) => ROLE_PERMS[role]?.includes("dashboard") ? "dashboard" : (ROLE_PERMS[role]?.[0] || "dashboard");
 const STATUS_COLOR = {
@@ -2804,6 +2805,8 @@ export default function App() {
           return;
         }
         const meUser = dbToUser(me);
+        const cos = await sb.from("companies").select("short_name").order("sort").get().catch(() => null);
+        if (cos?.length) COMPANIES = cos.map(c => c.short_name);
         const [usersRaw, vendorsRaw, projectsRaw] = await Promise.all([
           sb.from("users").select(USER_COLS).order("id",{ascending:true}).get(),
           sb.from("vendors").select("*").order("id",{ascending:true}).get(),
@@ -3071,6 +3074,7 @@ export default function App() {
     {id:"dashboard",label:"儀表板",icon:"📊"},{id:"invoice-form",label:"申請發票",icon:"📄"},
     {id:"projects",label:"進度",icon:"🧾"},{id:"vendors",label:"廠商管理",icon:"🏢"},
     {id:"csv",label:"銀行對賬",icon:"🏦"},{id:"users",label:"帳號管理",icon:"👥"},
+    {id:"contract-settings",label:"合約設定",icon:"🔏"},
   ];
   const navItems = ALL_NAV.filter(item => canAccess(item.id));
 
@@ -3143,6 +3147,7 @@ export default function App() {
               {page==="vendors"      &&canAccess("vendors")     &&<VendorManagement vendors={vendors} setVendors={setVendors} canEdit={currentUser.role==="finance"||currentUser.role==="admin"}/>}
               {page==="csv"          &&canAccess("csv")         &&<CSVReconcile projects={projectsWithStatus} vendors={vendors} setProjects={setProjectsWithDb}/>}
               {page==="users"        &&canAccess("users")       &&<UserManagement users={users} setUsers={setUsers} currentUser={currentUser}/>}
+              {page==="contract-settings"&&canAccess("contract-settings")&&<ContractSettings supa={supa} users={users}/>}
             </>
           )}
         </div>
