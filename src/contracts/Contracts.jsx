@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { FILES_URL, fetchContract, fetchSlip, imagesToPdf, uploadPdf } from "./files.js";
+const PdfMarks = lazy(() => import("./PdfMarks.jsx"));
 
 // 合約用印（第 2A 期）：申請、簽核、紙本用印、廠商用印、歸檔、簽收。
 // 規則都在資料庫函式 contract_*，這頁只負責顯示與呼叫；每次都帶 rev，別人先改過就會被擋。
@@ -26,24 +28,48 @@ const Badge = ({ c }) => <span style={{ color: COLOR[c.status], border: `1px sol
 const when = (t) => new Date(t).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const CHECK_TEXT = { mode_ok: "已確認用印方式", violation: "違約條款", lawyer_back: "律師發還", send_finance: "加送財會", send_chairman: "加送董事長", kind: "收付", period_ok: "已確認合約期間" };
 const checksText = (k) => Object.entries(k || {}).filter(([, v]) => v !== false && v !== "").map(([a, v]) => CHECK_TEXT[a] ? (v === true ? CHECK_TEXT[a] : `${CHECK_TEXT[a]}：${v}`) : "").filter(Boolean).join("、");
-const sha256 = async (f) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", await f.arrayBuffer()))].map(b => b.toString(16).padStart(2, "0")).join("");
+
+// 下載合約檔；回傳 {buf, error}
+function useContractFile(supa, c) {
+  const [st, setSt] = useState({});
+  useEffect(() => {
+    setSt({});
+    if (!c?.id || !c.file_sha256) return;
+    const ab = new AbortController();
+    fetchContract(supa, c, ab.signal).then(buf => setSt({ buf, sha: c.file_sha256 })).catch(e => { if (!ab.signal.aborted) setSt({ error: e.message }); });
+    return () => ab.abort();
+  }, [c?.id, c?.file_sha256]);
+  return st.sha && st.sha !== c?.file_sha256 ? {} : st; // 換檔的那一刻不要拿到舊檔
+}
 
 // 申請／修改表單
-function Form({ c, companies, seals, onSave, onCancel, busy }) {
+function Form({ supa, sealName, c, companies, seals, onSave, onCancel, busy }) {
   const [v, setV] = useState(() => c ? Object.fromEntries(Object.keys(FORM).map(k => [k, c[k] ?? FORM[k]])) : FORM);
   const [reading, setReading] = useState(false);
   const set = (p) => setV(x => ({ ...x, ...p }));
   const toggle = (arr, id) => arr.includes(id) ? arr.filter(x => x !== id) : [...arr, id];
+  // 取消印章時，它的框位一起拿掉
+  const setSeals = (seal_ids, more = {}) => set({ ...more, seal_ids, marks: v.marks.filter(m => seal_ids.includes(m.seal_id)) });
   const setCompany = (id) => {
     const company_ids = toggle(v.company_ids, id);
-    set({ company_ids, seal_ids: v.seal_ids.filter(s => company_ids.includes(seals.find(x => x.id === s)?.company_id)) });
+    setSeals(v.seal_ids.filter(s => company_ids.includes(seals.find(x => x.id === s)?.company_id)), { company_ids });
   };
+  const old = useContractFile(supa, c);
+  const [fresh, setFresh] = useState(null);
+  const buf = fresh || (v.file_sha256 && v.file_sha256 === c?.file_sha256 ? old.buf : null);
   const pickFile = async (e) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    if (f.type !== "application/pdf") { alert("請選 PDF 檔"); e.target.value = ""; return; }
+    const input = e.target, fs = [...(input.files || [])];
+    if (!fs.length) return;
+    const pdf = fs.every(f => f.type === "application/pdf"), img = fs.every(f => ["image/jpeg", "image/png"].includes(f.type));
+    if (!(pdf && fs.length === 1) && !img) { alert("請選一個 PDF，或一到多張 JPG／PNG（依選取順序成頁）"); input.value = ""; return; }
     setReading(true);
-    try { set({ file_name: f.name, file_sha256: await sha256(f), is_final: false }); } finally { setReading(false); }
+    try {
+      const b = pdf ? await fs[0].arrayBuffer() : await imagesToPdf(fs);
+      const { sha256 } = await uploadPdf(supa, b);
+      // 換成不同的檔，舊的框位就不能沿用
+      setV(x => ({ ...x, file_name: pdf ? fs[0].name : fs[0].name.replace(/\.[^.]+$/, "") + ".pdf", file_sha256: sha256, is_final: false, marks: x.file_sha256 === sha256 ? x.marks : [] }));
+      setFresh(b);
+    } catch (err) { alert("❌ " + err.message); } finally { setReading(false); input.value = ""; }
   };
   const off = busy || reading || !v.title.trim();
   return (
@@ -65,13 +91,16 @@ function Form({ c, companies, seals, onSave, onCancel, busy }) {
         <div key={co.id} style={{ ...S.row, gap: 16, marginBottom: 8 }}>
           <Check label={co.short_name} checked={v.company_ids.includes(co.id)} onChange={() => setCompany(co.id)} />
           {v.company_ids.includes(co.id) && seals.filter(s => s.company_id === co.id && s.active).map(s =>
-            <Check key={s.id} label={s.kind} checked={v.seal_ids.includes(s.id)} onChange={() => set({ seal_ids: toggle(v.seal_ids, s.id) })} />)}
+            <Check key={s.id} label={s.kind} checked={v.seal_ids.includes(s.id)} onChange={() => setSeals(toggle(v.seal_ids, s.id))} />)}
         </div>
       ))}
       <div style={{ margin: "12px 0" }}>
-        <span style={S.lbl}>合約檔（PDF）</span>
-        <input type="file" accept="application/pdf" aria-label="合約檔" onChange={pickFile} />
-        <div style={S.hint}>{reading ? "讀取中⋯" : v.file_name ? `目前：${v.file_name}` : "還沒選檔"}。檔案服務還沒接上，這裡只記檔名與指紋，檔案不會上傳。</div>
+        <span style={S.lbl}>合約檔（A4 的 PDF，或 JPG／PNG 掃描檔）</span>
+        <input type="file" multiple accept="application/pdf,image/jpeg,image/png" aria-label="合約檔" disabled={reading || !FILES_URL} onChange={pickFile} />
+        <div style={S.hint}>{!FILES_URL ? "檔案服務還沒接上，先不能上傳。" : reading ? "上傳與檢查中⋯" : v.file_name ? `目前：${v.file_name}` : "還沒選檔"}</div>
+        {!fresh && old.error && v.file_sha256 && <div style={{ color: "#C33", fontSize: 13 }}>{old.error}</div>}
+        {buf && <div style={{ marginTop: 12 }}><span style={S.lbl}>用印位置（每顆章至少放一個）</span>
+          <Suspense fallback="載入中⋯"><PdfMarks buf={buf} marks={v.marks} seals={seals.filter(x => v.seal_ids.includes(x.id))} sealName={sealName} onChange={marks => set({ marks })} /></Suspense></div>}
       </div>
       <div style={{ ...S.row, gap: 16, marginBottom: 16 }}>
         <Check label="對方已先用印" checked={v.vendor_signed} onChange={x => set({ vendor_signed: x })} />
@@ -87,7 +116,7 @@ function Form({ c, companies, seals, onSave, onCancel, busy }) {
 }
 
 // 簽核：每關各自的勾選項目
-function Sign({ c, busy, onAct }) {
+function Sign({ c, busy, seen, onAct }) {
   const [k, setK] = useState({});
   const [comment, setComment] = useState("");
   const set = (p) => setK(x => ({ ...x, ...p }));
@@ -109,7 +138,8 @@ function Sign({ c, busy, onAct }) {
         <Field label="意見（退回必填）"><textarea aria-label="意見" rows={2} style={{ ...S.inp, fontFamily: "inherit" }} value={comment} onChange={e => setComment(e.target.value)} /></Field>
       </div>
       <div style={S.row}>
-        <button style={S.btn} disabled={busy} onClick={() => onAct("核准", k, comment)}>核准</button>
+        <button style={{ ...S.btn, opacity: seen ? 1 : 0.4 }} disabled={busy || !seen} onClick={() => onAct("核准", k, comment)}>核准</button>
+        {!seen && <span style={S.hint}>合約檔打開後才能核准</span>}
         <button style={{ ...S.btn2, color: "#C33", opacity: comment.trim() ? 1 : 0.4 }} disabled={busy || !comment.trim()} onClick={() => onAct("退回", {}, comment)}>退回</button>
         {c.step === "dept_head" && odd && !lawyer && <button style={S.btn2} disabled={busy} onClick={() => onAct("送律師", {}, comment)}>送律師</button>}
       </div>
@@ -145,7 +175,14 @@ export default function Contracts({ supa, currentUser }) {
 
   const [steps, setSteps] = useState([]);
   const openId = view.name === "detail" ? view.id : null;
+  const openC = db?.contracts.find(x => x.id === openId);
+  const file = useContractFile(supa, openC);
+  const [seenSha, setSeenSha] = useState("");
+  const [regError, setRegError] = useState("");
   const openRev = db?.contracts.find(x => x.id === openId)?.rev;
+  useEffect(() => {
+    setSeenSha("");
+  }, [openId]);
   useEffect(() => {
     setSteps([]);
     if (!openId) return;
@@ -156,6 +193,37 @@ export default function Contracts({ supa, currentUser }) {
     });
     return () => { live = false; };
   }, [openId, openRev]);
+  // 登記表同步卡住的原因（還沒執行登記表的 SQL 時查不到，當作沒有）
+  useEffect(() => {
+    setRegError("");
+    if (!openId) return;
+    let live = true;
+    supa.from("contract_register_errors").select("message").eq("contract_id", openId).maybeSingle().then(({ data }) => { if (live) setRegError(data?.message || ""); });
+    return () => { live = false; };
+  }, [openId, openRev]);
+  // 剛送出時編號約半分鐘內會下來：開著這頁就每 10 秒看一次
+  const waiting = !!openC && !openC.contract_no && !["草稿", "作廢"].includes(openC.status);
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(async () => {
+      const [{ data: c }, { data: e }] = await Promise.all([
+        supa.from("contracts").select("id,contract_no,archive_no").eq("id", openId).maybeSingle(),
+        supa.from("contract_register_errors").select("message").eq("contract_id", openId).maybeSingle()]);
+      setRegError(e?.message || "");
+      // 只補編號，其他欄位不動，正在填的簽核內容不會被清掉
+      if (c?.contract_no) setDb(d => ({ ...d, contracts: d.contracts.map(x => x.id === c.id ? { ...x, contract_no: c.contract_no, archive_no: c.archive_no } : x) }));
+    }, 10000);
+    return () => clearInterval(t);
+  }, [openId, waiting]);
+  const openSlip = async (c) => {
+    const w = window.open("", "_blank"); // 先開分頁，等下載完才開會被瀏覽器擋
+    setBusy(true);
+    try {
+      const u = URL.createObjectURL(await fetchSlip(supa, c.id));
+      if (w) w.location = u; else Object.assign(document.createElement("a"), { href: u, download: `合約用印單_${c.contract_no || c.id}.pdf` }).click();
+      setTimeout(() => URL.revokeObjectURL(u), 600000);
+    } catch (e) { w?.close(); alert("❌ " + e.message); } finally { setBusy(false); }
+  };
   const go = (v) => { setText(""); setView(v); };
 
   const call = async (fn, args) => {
@@ -190,7 +258,7 @@ export default function Contracts({ supa, currentUser }) {
   const sealName = (id) => { const s = db.seals.find(x => x.id === id); return s ? `${company(s.company_id)} ${s.kind}` : ""; };
   const dept = (id) => { const d = db.departments.find(x => x.id === id); return d ? `${d.code} ${d.name}` : ""; };
 
-  if (view.name === "form") return <Form c={view.contract} companies={db.companies} seals={db.seals} busy={busy} onSave={save} onCancel={() => go(view.contract ? { name: "detail", id: view.contract.id } : { name: "list" })} />;
+  if (view.name === "form") return <Form supa={supa} sealName={sealName} c={view.contract} companies={db.companies} seals={db.seals} busy={busy} onSave={save} onCancel={() => go(view.contract ? { name: "detail", id: view.contract.id } : { name: "list" })} />;
 
   if (view.name === "detail") {
     const c = db.contracts.find(x => x.id === view.id);
@@ -199,7 +267,7 @@ export default function Contracts({ supa, currentUser }) {
     const todo = db.todo.filter(x => x.contract_id === c.id);
     const stamps = todo.filter(x => x.task === "stamp");
     const args = { p_id: c.id, p_rev: c.rev };
-    const rows = [["編號", c.contract_no || (c.status === "草稿" ? "送出後取號" : "取號中（登記表還沒接上）")], ["申請人", name(c.applicant_id)], ["部門", dept(c.dept_id)], ["公司", c.company_ids.map(company).join("、")],
+    const rows = [["歸檔流水號", c.archive_no], ["編號", c.contract_no || (c.status === "草稿" ? "送出後取號" : c.status === "作廢" ? "沒有取號" : FILES_URL ? "取號中⋯" : "取號中（登記表還沒接上）")], ["申請人", name(c.applicant_id)], ["部門", dept(c.dept_id)], ["公司", c.company_ids.map(company).join("、")],
       ["對象", c.counterparty], ["期間", c.starts_on && `${c.starts_on} ～ ${c.ends_on || ""}`], ["類型", c.kind], ["用印方式", c.seal_mode], ["申請用章", c.seal_ids.map(sealName).join("、")], ["份數", c.copies],
       ["對方先用印", c.vendor_signed ? "是" : "否"], ["合約檔", c.file_name], ["摘要", c.summary], ["歸檔位置", c.location]];
     const stamped = steps.some(x => x.round === c.round && x.action === "用印");
@@ -209,7 +277,7 @@ export default function Contracts({ supa, currentUser }) {
     return (
       <div>
         <div style={{ ...S.row, marginBottom: 12 }}><button style={S.btn2} onClick={() => go({ name: "list" })}>← 列表</button><h2 style={{ ...S.h2, margin: 0 }}>{c.title}</h2><Badge c={c} /></div>
-        {todo.some(x => x.task === "sign") && <Sign key={`${c.id}-${c.rev}`} c={c} busy={busy} onAct={(a, k, m) => call("contract_act", { ...args, p_action: a, p_checks: k, p_comment: m })} />}
+        {todo.some(x => x.task === "sign") && <Sign key={`${c.id}-${c.rev}`} c={c} busy={busy} seen={!!file.buf && seenSha === c.file_sha256} onAct={(a, k, m) => call("contract_act", { ...args, p_action: a, p_checks: k, p_comment: m })} />}
         {stamps.length > 0 && <div style={{ ...S.card, border: "2px solid #B45309" }}>
           <h3 style={S.h3}>輪到你用印（紙本）</h3>
           {!c.contract_no && <p style={S.hint}>還沒取得合約編號，取號後才能用印。</p>}
@@ -223,11 +291,19 @@ export default function Contracts({ supa, currentUser }) {
           <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "8px 16px", margin: 0, fontSize: 14 }}>
             {rows.map(([a, b]) => b ? [<dt key={a} style={{ color: "#777" }}>{a}</dt>, <dd key={a + "v"} style={{ margin: 0, color: "#1a1a2e", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{b}</dd>] : null)}
           </dl>
+          {regError && <p style={{ color: "#C33", fontSize: 14, margin: "12px 0 0" }}>登記表：{regError}</p>}
+          {c.status !== "草稿" && FILES_URL && <div style={{ marginTop: 16 }}><button style={S.btn2} disabled={busy} onClick={() => openSlip(c)}>用印單 PDF</button></div>}
           {(canEdit || canVoid) && <div style={{ ...S.row, marginTop: 16 }}>
             {canEdit && <button style={S.btn} disabled={busy} onClick={() => go({ name: "form", contract: c })}>修改／送出</button>}
             <button style={{ ...S.btn2, color: "#C33" }} disabled={busy} hidden={!canVoid} onClick={() => { const t = prompt("作廢原因"); if (t?.trim()) call("contract_finish", { ...args, p_action: "作廢", p_text: t }); }}>作廢</button>
           </div>}
         </div>
+        {c.file_sha256 && <div style={S.card}>
+          <h3 style={S.h3}>合約檔與用印位置</h3>
+          {file.error && <p style={{ color: "#C33", fontSize: 14 }}>{file.error}</p>}
+          {!file.error && !file.buf && <p style={S.hint}>下載中⋯</p>}
+          {file.buf && <Suspense fallback="載入中⋯"><PdfMarks key={c.file_sha256} buf={file.buf} marks={c.marks} seals={db.seals.filter(x => c.seal_ids.includes(x.id))} sealName={sealName} onReady={() => setSeenSha(c.file_sha256)} /></Suspense>}
+        </div>}
         <div style={S.card}>
           <h3 style={S.h3}>簽核紀錄</h3>
           {c.route.length > 0 && <p style={{ ...S.hint, marginTop: 0 }}>路線：{c.route.map(x => STEP[x]).join(" → ")} → 用印{c.vendor_signed ? "" : " → 廠商用印"} → 歸檔 → 簽收</p>}
@@ -250,7 +326,7 @@ export default function Contracts({ supa, currentUser }) {
   return (
     <div>
       <div style={{ ...S.row, justifyContent: "space-between", marginBottom: 12 }}><h2 style={{ ...S.h2, margin: 0 }}>📑 合約用印</h2><button style={S.btn} onClick={() => go({ name: "form" })}>＋ 申請用印</button></div>
-      <div style={{ ...S.card, background: "#FFFBEB", fontSize: 13, color: "#92400E" }}>測試中，只有管理員看得到：還沒接上檔案上傳與合約編號登記，請先不要用來送正式合約。</div>
+      <div style={{ ...S.card, background: "#FFFBEB", fontSize: 13, color: "#92400E" }}>測試中，只有管理員看得到：{FILES_URL ? "" : "還沒接上檔案上傳與合約編號登記，"}請先不要用來送正式合約。</div>
       <div style={{ ...S.row, marginBottom: 12 }}>
         {[["todo", "待我處理"], ["mine", "我的合約"], ["all", "看得到的全部"]].map(([k, l]) => <button key={k} style={tab === k ? S.btn : S.btn2} onClick={() => setTab(k)}>{l}（{lists[k].length}）</button>)}
       </div>

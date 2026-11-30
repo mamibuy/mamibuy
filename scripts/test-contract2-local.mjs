@@ -37,6 +37,8 @@ const H = { mode_ok: true, violation: "無" }, FI = { kind: "付款" }, AD = { p
 const seen = async (c, i) => (await c.from("contracts").select("id").eq("id", i)).data?.length === 1;
 let no = 0; const assign = (i) => sql(`select contract_assign_no(${i}, 'PN261201${String(++no).padStart(3, "0")}')`);
 
+// 這支只測 2A 的流程；檔案與框位的檢查（2B）在 test-contract3-local.mjs
+sql("alter table contracts disable trigger contract_file_guard");
 // ── 沒登入、直接改表 ──
 for (const t of ["contracts", "contract_steps"]) {
   check(`未登入讀不到 ${t}`, !!(await N.from(t).select("id")).error);
@@ -196,4 +198,5 @@ const two = await Promise.all([F, A].map(c => rpc(c, "contract_act", { p_id: k, 
 check("兩位財會同時簽，只有一個成功", two.filter(ok).length === 1);
 check("異動有紀錄與操作人", sql("select count(distinct table_name) from audit_log where table_name in ('contracts','contract_steps') and actor_name is not null") === "2");
 check("核准都有對應異動", sql("select count(*) from contract_steps where action='核准' and actor_id is null") === "0");
+sql("alter table contracts enable trigger contract_file_guard");
 console.log(`\n通過 ${pass}，失敗 ${fail}`); process.exit(fail ? 1 : 0);

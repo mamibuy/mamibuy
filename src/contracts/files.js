@@ -1,0 +1,50 @@
+// 和 mini 檔案服務溝通、開 PDF。網址沒設＝服務還沒接上
+export const FILES_URL = (import.meta.env.VITE_CONTRACT_FILES_URL || "").replace(/\/$/, "");
+const sha256 = async (buf) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map(b => b.toString(16).padStart(2, "0")).join("");
+const ask = async (supa, path, opt = {}) => {
+  if (!FILES_URL) throw new Error("檔案服務還沒接上");
+  const { data } = await supa.auth.getSession();
+  const token = data?.session?.access_token;
+  if (!token) throw new Error("請重新登入");
+  let r;
+  try { r = await fetch(FILES_URL + path, { ...opt, headers: { Authorization: `Bearer ${token}` } }); }
+  catch (e) { if (e.name === "AbortError") throw e; throw new Error("連不到檔案服務，請稍後再試"); }
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `檔案服務錯誤（${r.status}）`);
+  return r;
+};
+export const uploadPdf = async (supa, buf) => (await ask(supa, "/files", { method: "POST", body: new Blob([buf]) })).json();
+export const fetchSlip = async (supa, id) => (await ask(supa, `/contracts/${id}/slip`)).blob();
+// 下載後在瀏覽器再算一次指紋，和合約上登記的不同就不給看
+export const fetchContract = async (supa, c, signal) => {
+  const buf = await (await ask(supa, `/contracts/${c.id}/file`, { signal })).arrayBuffer();
+  if (await sha256(buf) !== c.file_sha256) throw new Error("下載到的檔案和這份合約登記的不一致，請重新整理");
+  return buf;
+};
+let lib;
+export const openPdf = async (buf) => {
+  lib ||= Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]).then(([p, w]) => { p.GlobalWorkerOptions.workerSrc = w.default; return p; });
+  const p = await lib, base = new URL("pdfjs/", document.baseURI).href;
+  return p.getDocument({ data: new Uint8Array(buf.slice(0)), isEvalSupported: false, cMapUrl: base + "cmaps/", cMapPacked: true, standardFontDataUrl: base + "standard_fonts/" }).promise;
+};
+// JPG／PNG → A4 PDF。長寬比要接近 A4、短邊至少 1240 px（150 dpi），不符合就擋，不會偷偷縮放變形
+export const imagesToPdf = async (files) => {
+  const { PDFDocument } = await import("pdf-lib");
+  const doc = await PDFDocument.create();
+  for (const f of files) {
+    const bytes = await f.arrayBuffer();
+    let img;
+    try { img = f.type === "image/png" ? await doc.embedPng(bytes) : await doc.embedJpg(bytes); } catch { throw new Error(`${f.name} 讀不出來`); }
+    const land = img.width > img.height, [s, l] = land ? [img.height, img.width] : [img.width, img.height];
+    if (Math.abs(l / s - 297 / 210) > (297 / 210) * 0.02) throw new Error(`${f.name} 的長寬比不是 A4`);
+    if (s < 1240) throw new Error(`${f.name} 解析度不足 150 dpi（短邊要 1240 px 以上）`);
+    if (f.type === "image/jpeg") {
+      // 手機照片常靠 EXIF 轉向，直接放進 PDF 會躺著
+      const bmp = await createImageBitmap(f, { imageOrientation: "from-image" });
+      const turned = (bmp.width > bmp.height) !== land; bmp.close();
+      if (turned) throw new Error(`${f.name} 的方向是靠相片資訊旋轉的，請改用掃描檔或先轉正再存檔`);
+    }
+    const page = doc.addPage(land ? [841.89, 595.28] : [595.28, 841.89]);
+    page.drawImage(img, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() });
+  }
+  return (await doc.save()).buffer;
+};

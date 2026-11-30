@@ -73,13 +73,29 @@
   ```
 - 本機測試：`scripts/test-contract-local.mjs` 77 項，跑之前先 `supabase db reset --local`。
 
-### 合約用印第 2A 期：申請與簽核（`supabase/migrations/20261201000000_contract_phase2a.sql`，正式環境還沒執行）
+### 合約用印第 2A 期：申請與簽核（`supabase/migrations/20261201000000_contract_phase2a.sql`，2026-11-30 已執行）
 
 - 只新增 `contracts`、`contract_steps`；登入者只能讀，所有異動走 `contract_*` 函式，且要帶版號 `rev`。
 - 讀：草稿只有申請人；送出後＝申請人、輪到的簽核人、簽過的人、管理部、admin；保管人從待用印開始看得到。
 - admin 沒有被指定職務就不能簽。編號只有 service_role 能寫，沒有編號不能用印。
 - 合約檔本體不進資料庫，只記檔名與 SHA-256。
 - 本機測試：`scripts/test-contract2-local.mjs` 151 項。
+
+### 合約用印第 2B 期：合約檔與框位（`supabase/migrations/20261202000000_contract_phase2b.sql`，正式環境還沒執行）
+
+- 檔案本體放 mini 的檔案服務，資料庫只登記雜湊、上傳者、每頁尺寸（`contract_files`）。
+- mini 用機器人帳號（`contract_bots`），只能登記檔案與取號（取號內容見下一節），不能直接查任何資料表；不放 service_role 金鑰。
+- 看檔：`contract_file_sha` 由登入者自己的憑證判斷，而且檔案要是申請人本人上傳的。
+- 送出時檢查：檔案已上傳、框位格式與範圍、每顆章至少一個位置。**執行後到檔案服務接上之前，合約不能送出。**
+- 前端網址由 `VITE_CONTRACT_FILES_URL` 設定，沒設就不能上傳。
+- 本機測試：`scripts/test-contract3-local.mjs` 59 項。
+
+### 合約用印第 2B 期：登記表取號與回填（`supabase/migrations/20261203000000_contract_phase2b_register.sql`，正式環境還沒執行）
+
+- 機器人不能自己編號：號碼由 `contract_bot_reserve` 在資料庫產生並保留，登記表寫入確認後 `contract_bot_synced` 才正式給號。
+- `contract_bot_jobs` 會把待登記合約的名稱、對象、期間、摘要、申請人、進度給機器人（登記表要寫的內容），看不到合約檔與簽核意見。
+- 保留表登入者讀不到；同步失敗原因（`contract_register_errors`）看得到那份合約的人才讀得到。
+- 本機測試：`scripts/test-contract4-local.mjs` 65 項。
 
 ## 正式環境上線步驟（每一步都要你確認後再做）
 
