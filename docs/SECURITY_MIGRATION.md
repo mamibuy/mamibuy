@@ -55,6 +55,24 @@
 - SQL Editor（postgres 身分）不受 trigger 限制，方便手動修資料。
 - 本機測試：`scripts/test-rls-local.mjs` 69 項（新增 24 項）。
 
+### 2026-11-30 合約用印第 1 期：只新增表（`supabase/migrations/20261130000000_contract_phase1.sql`）
+
+| 表 | 讀 | 寫 |
+|---|---|---|
+| companies、departments、seals | 登入者 | admin 改指定欄位（全名、統編／名稱、分頁、啟用／尺寸、啟用），不能新增刪除 |
+| user_departments、user_duties、duty_delegates | admin 全部；其他人只看跟自己有關的 | admin |
+
+- `has_duty(職務, 部門, 印章)`：含當天有效代理，一定回 true／false；本人或代理人停用就失效。
+- 六張表的異動都寫 `audit_log`。印章原圖不在資料庫。
+- 執行前先在正式 SQL Editor 查（只讀），結果要是 `bigint`、`boolean`、3、f：
+  ```sql
+  select (select data_type from information_schema.columns where table_schema='public' and table_name='users' and column_name='id') as id_type,
+         (select data_type from information_schema.columns where table_schema='public' and table_name='users' and column_name='active') as active_type,
+         (select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('app_role','app_user_id','audit_trigger')) as funcs,
+         exists(select 1 from pg_tables where schemaname='public' and tablename in ('companies','departments','seals','user_departments','user_duties','duty_delegates')) as name_clash;
+  ```
+- 本機測試：`scripts/test-contract-local.mjs` 77 項，跑之前先 `supabase db reset --local`。
+
 ## 正式環境上線步驟（每一步都要你確認後再做）
 
 **事前**

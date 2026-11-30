@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+// 合約用印第 1 期權限測試（只打本機）。先 supabase db reset＋migrate-users --keep-password
+import { createClient } from "@supabase/supabase-js";
+import { execFileSync } from "node:child_process";
+const URL = "http://127.0.0.1:54321", ANON = process.env.LOCAL_ANON_KEY;
+if (!ANON) { console.error("請設定 LOCAL_ANON_KEY"); process.exit(1); }
+let pass = 0, fail = 0;
+const check = (n, ok, x = "") => { ok ? pass++ : fail++; console.log(`${ok ? "✅" : "❌"} ${n}${!ok && x ? " → " + x : ""}`); };
+const sql = (q) => execFileSync("docker", ["exec", "supabase_db_mamibuy-invoice", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-tAc", q]).toString().trim();
+const client = () => createClient(URL, ANON, { auth: { persistSession: false } });
+const login = async (e, p) => { const c = client(); const { error } = await c.auth.signInWithPassword({ email: e, password: p }); if (error) throw error; return c; };
+const A = await login("admin@test.local", "LocalTest-Admin1"), F = await login("finance@test.local", "LocalTest-Fin123");
+const M = await login("manager@test.local", "LocalTest-Mgr123"), C = await login("clerk@test.local", "LocalTest-Clk123");
+const P = await login("applicant@test.local", "LocalTest-App123"), N = client();
+const users = Object.fromEntries((await A.from("users").select("id,name")).data.map(u => [u.name, u.id]));
+const uF = users["測試財務"], uM = users["測試主管"], uC = users["測試行政"], uP = users["測試申請者"];
+const T = ["companies", "departments", "seals", "user_departments", "user_duties", "duty_delegates"];
+const denied = (r) => !!r.error || (r.data || []).length === 0;
+const has = async (c, d, dept, seal) => (await c.rpc("has_duty", { p_duty: d, p_dept: dept ?? null, p_seal: seal ?? null })).data;
+const day = (n) => new Date(Date.now() + 8 * 36e5 + n * 864e5).toISOString().slice(0, 10);
+
+for (const t of T) check(`未登入讀不到 ${t}`, !!(await N.from(t).select("id")).error);
+check("未登入不能呼叫 has_duty", !!(await N.rpc("has_duty", { p_duty: "chairman" })).error);
+const cos = (await P.from("companies").select("*").order("sort")).data;
+check("公司三家，匯太不開用印", cos.map(c => c.short_name + c.seal_enabled).join() === "紳太true,匯太false,和和研true");
+const depts = (await P.from("departments").select("*").order("sort")).data;
+check("五個部門，HR 分頁未定", depts.map(d => d.code).join() === "PN,EG,MK,HR,BD" && depts[3].sheet_tab === null);
+const seals = (await P.from("seals").select("*").order("id")).data;
+check("兩家各大小章，共四顆", seals.length === 4 && !seals.some(s => s.company_id === cos[1].id));
+
+for (const [n, c] of [["finance", F], ["manager", M], ["clerk", C], ["applicant", P]]) {
+  check(`${n} 不能改公司`, denied(await c.from("companies").update({ full_name: "x" }).eq("id", cos[0].id).select()));
+  check(`${n} 不能改部門`, denied(await c.from("departments").update({ name: "x" }).eq("id", depts[0].id).select()));
+  check(`${n} 不能改印章`, denied(await c.from("seals").update({ active: false }).eq("id", seals[0].id).select()));
+  check(`${n} 不能給自己職務`, !!(await c.from("user_duties").insert({ user_id: users["測試" + { finance: "財務", manager: "主管", clerk: "行政", applicant: "申請者" }[n]], duty: "chairman" })).error);
+  check(`${n} 不能指定部門`, !!(await c.from("user_departments").insert({ user_id: uP, dept_id: depts[0].id })).error);
+}
+check("admin 可改公司全名", (await A.from("companies").update({ full_name: "測試全名", tax_id: "12345678" }).eq("id", cos[0].id).select()).data?.length === 1);
+check("統編格式錯被擋", !!(await A.from("companies").update({ tax_id: "123" }).eq("id", cos[0].id)).error);
+check("admin 也不能改公司短名", !!(await A.from("companies").update({ short_name: "x" }).eq("id", cos[0].id)).error);
+check("admin 也不能新增公司", !!(await A.from("companies").insert({ short_name: "x" })).error);
+check("admin 也不能改部門代碼", !!(await A.from("departments").update({ code: "XX" }).eq("id", depts[0].id)).error);
+check("admin 可填印章尺寸", (await A.from("seals").update({ width_mm: 30.5, height_mm: 30 }).eq("id", seals[0].id).select()).data?.length === 1);
+check("尺寸只填一邊被擋", !!(await A.from("seals").update({ width_mm: 30, height_mm: null }).eq("id", seals[1].id)).error);
+check("尺寸 0 被擋", !!(await A.from("seals").update({ width_mm: 0, height_mm: 30 }).eq("id", seals[1].id)).error);
+check("admin 可指定部門", !(await A.from("user_departments").insert({ user_id: uP, dept_id: depts[0].id })).error);
+check("admin 可換部門", (await A.from("user_departments").update({ dept_id: depts[1].id }).eq("user_id", uP).select()).data?.length === 1);
+check("一人只有一個部門", !!(await A.from("user_departments").insert({ user_id: uP, dept_id: depts[2].id })).error);
+check("本人看得到自己的部門", (await P.from("user_departments").select("id")).data.length === 1);
+check("別人看不到", (await F.from("user_departments").select("id")).data.length === 0);
+
+const addDuty = async (r) => A.from("user_duties").insert(r).select().single();
+check("部門主管沒指定部門被擋", !!(await addDuty({ user_id: uM, duty: "dept_head" })).error);
+check("董事長帶部門被擋", !!(await addDuty({ user_id: uM, duty: "chairman", dept_id: depts[0].id })).error);
+check("保管人沒指定印章被擋", !!(await addDuty({ user_id: uM, duty: "seal_keeper" })).error);
+check("不認得的職務被擋", !!(await addDuty({ user_id: uM, duty: "boss" })).error);
+const head = (await addDuty({ user_id: uM, duty: "dept_head", dept_id: depts[0].id })).data;
+check("admin 可指定部門主管", !!head);
+check("同職務不能重複", !!(await addDuty({ user_id: uM, duty: "dept_head", dept_id: depts[0].id })).error);
+const keep = (await addDuty({ user_id: uF, duty: "seal_keeper", seal_id: seals[0].id })).data;
+check("一人可兼多職", !!keep && !(await addDuty({ user_id: uF, duty: "contract_finance" })).error);
+check("一顆章只能一位保管人", !!(await addDuty({ user_id: uM, duty: "seal_keeper", seal_id: seals[0].id })).error);
+check("has_duty：對的部門 true", await has(M, "dept_head", depts[0].id) === true);
+check("has_duty：別的部門 false", await has(M, "dept_head", depts[1].id) === false);
+check("has_duty：沒給部門 false（不是 NULL）", await has(M, "dept_head") === false);
+check("has_duty：對的印章 true", await has(F, "seal_keeper", null, seals[0].id) === true);
+check("has_duty：別顆章 false", await has(F, "seal_keeper", null, seals[1].id) === false);
+check("has_duty：沒給印章 false", await has(F, "seal_keeper") === false);
+check("has_duty：沒職務的人 false", await has(P, "dept_head", depts[0].id) === false);
+check("admin 沒被指定就沒有職務", await has(A, "chairman") === false);
+
+const addDel = (r) => A.from("duty_delegates").insert({ duty_id: head.id, delegate_id: uC, starts_on: day(0), ends_on: day(0), ...r }).select().single();
+check("代理人不能是本人", !!(await addDel({ delegate_id: uM })).error);
+check("迄日早於起日被擋", !!(await addDel({ ends_on: day(-1) })).error);
+await addDel({ starts_on: day(1), ends_on: day(2) });
+check("代理還沒開始 → false", await has(C, "dept_head", depts[0].id) === false);
+await addDel({ starts_on: day(-2), ends_on: day(-1) });
+check("代理已過期 → false", await has(C, "dept_head", depts[0].id) === false);
+await addDel({});
+check("代理當天有效 → true", await has(C, "dept_head", depts[0].id) === true);
+check("代理不會多拿別的部門", await has(C, "dept_head", depts[1].id) === false);
+check("代理人看得到被代理的職務", (await C.from("user_duties").select("id")).data.map(x => x.id).join() === String(head.id));
+check("本人看得到自己的代理安排", (await M.from("duty_delegates").select("id")).data.length === 3);
+check("無關的人看不到職務與代理", (await P.from("user_duties").select("id")).data.length === 0 && (await P.from("duty_delegates").select("id")).data.length === 0);
+check("本人不能自己加代理（只有 admin）", !!(await M.from("duty_delegates").insert({ duty_id: head.id, delegate_id: uP, starts_on: day(0), ends_on: day(0) })).error);
+check("本人不能自己刪代理", denied(await M.from("duty_delegates").delete().eq("duty_id", head.id).select()));
+sql(`update users set active=false where id=${uM}`);
+check("職務本人停用 → 本人失效", await has(M, "dept_head", depts[0].id) === false);
+check("職務本人停用 → 代理也失效", await has(C, "dept_head", depts[0].id) === false);
+check("停用帳號讀不到設定", denied(await M.from("companies").select("id")));
+sql(`update users set active=true where id=${uM}`);
+sql(`update users set active=false where id=${uC}`);
+check("代理人停用 → 失效", await has(C, "dept_head", depts[0].id) === false);
+sql(`update users set active=true where id=${uC}`);
+const log = (await A.from("audit_log").select("actor_name,table_name,row_id").in("table_name", T).not("actor_auth", "is", null)).data;
+check("設定異動都有紀錄與操作人", ["companies", "seals", "user_departments", "user_duties", "duty_delegates"].every(t => log.some(l => l.table_name === t && l.actor_name === "測試管理員" && l.row_id)));
+await A.from("user_duties").delete().eq("id", head.id);
+check("刪職務，代理一起刪", (await A.from("duty_delegates").select("id")).data.length === 0);
+check("TRUNCATE 沒開給登入者", sql("select bool_or(has_table_privilege('authenticated','public.'||t,'TRUNCATE')) from unnest(array['" + T.join("','") + "']) t") === "f");
+console.log(`\n通過 ${pass}，失敗 ${fail}`); process.exit(fail ? 1 : 0);
