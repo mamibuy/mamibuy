@@ -2258,8 +2258,9 @@ function UserManagement({ users, setUsers, currentUser }) {
   };
   const save = () => run(async () => {
     if (editingId !== null) {
-      const { user } = await adminUsers("update", { id: editingId, name: form.name, email: form.email, role: form.role, company: form.company, active: form.active });
+      const { user, needPassword } = await adminUsers("update", { id: editingId, name: form.name, email: form.email, role: form.role, company: form.company, active: form.active });
       replaceUser(user);
+      if (needPassword) alert("Email 已更換，原本的密碼已作廢、舊裝置已登出。請到「🔑 密碼」寄重設信或設定臨時密碼。");
     } else {
       if (!form.invite && form.password.length < 8) throw new Error("密碼至少 8 個字元");
       const { user } = await adminUsers("create", {
@@ -2370,7 +2371,7 @@ function UserManagement({ users, setUsers, currentUser }) {
               </div>
             )}
           </div>
-          {editingId !== null && <div style={{ fontSize: 12, color: "#888", marginTop: 8 }}>要改密碼請用列表上的「🔑 密碼」。</div>}
+          {editingId !== null && <div style={{ fontSize: 12, color: "#888", marginTop: 8 }}>要改密碼請用列表上的「🔑 密碼」。換人請停用舊帳號、另外新增；更換 Email 會讓原密碼作廢。</div>}
           <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
             <button onClick={save} disabled={busy} style={{ border: "none", background: "#1a1a2e", color: "#fff", padding: "10px 20px", borderRadius: 8, cursor: "pointer" }}>
               {busy ? "處理中⋯" : editingId ? "儲存變更" : "新增"}
