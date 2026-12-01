@@ -7,6 +7,8 @@ const B = { border: "1px solid #ddd", background: "#fff", color: "#444", padding
 const MM = 25.4 / 72;
 const round = (n) => Math.round(n * 10) / 10;
 const keep = (n, half, max) => half * 2 >= max ? round(max / 2) : round(Math.min(Math.max(n, half), max - half)); // 整個框留在頁面內
+const red = (id) => id < 0 ? "#15803D" : "#CC3333"; // 對方的框用綠色
+const tint = (id, a) => id < 0 ? `rgba(21,128,61,${a})` : `rgba(204,51,51,${a})`;
 const UNKNOWN = 20; // 還沒設定尺寸的印章，先用 20 mm 代表位置
 
 // 騎縫章分到第幾條：8 頁一組，最後只剩 1 頁就併進前一組（和 mini 的 stamp.js 同一套）
@@ -150,14 +152,14 @@ export default function PdfMarks({ buf, marks, seals, sealName, onChange, onRead
                 onPointerDown={e => grabDown(e, s.id)} onPointerMove={grabMove} onPointerUp={grabUp} onPointerCancel={() => { grab.current = null; setGhost(null); }}
                 onKeyDown={e => { if (size && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); add(s.id, size.w / 2, size.h / 2); } }}
                 style={{ minWidth: 44, minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}>
-                <div style={{ width: w * ppm, height: h * ppm, boxSizing: "border-box", border: "2px dashed #C33", background: pick === s.id ? "rgba(204,51,51,.22)" : "#fff", color: "#C33", display: "flex", alignItems: "center", justifyContent: "center", fontSize: Math.min(12, w * ppm / 2.8), whiteSpace: "nowrap", overflow: "hidden" }}>{sealName(s.id).split(" ").pop()}</div>
+                <div style={{ width: w * ppm, height: h * ppm, boxSizing: "border-box", border: `2px dashed ${red(s.id)}`, background: pick === s.id ? tint(s.id, .22) : "#fff", color: red(s.id), display: "flex", alignItems: "center", justifyContent: "center", fontSize: Math.min(12, w * ppm / 2.8), whiteSpace: "nowrap", overflow: "hidden" }}>{sealName(s.id).split(" ").pop()}</div>
               </div>
               <div style={{ marginTop: 4 }}>{sealName(s.id)}{s.width_mm > 0 && <><br />{+s.width_mm}×{+s.height_mm} mm</>}</div>
               <div style={{ color: n ? "#15803D" : "#B45309" }}>{n ? `已放 ${n} 個` : "還沒放"}</div>
             </div>); })}
         </div>
       </div>}
-      {ghost && <div style={{ position: "fixed", left: ghost.x, top: ghost.y, width: dim(ghost.id)[0] * ppm, height: dim(ghost.id)[1] * ppm, transform: "translate(-50%,-50%)", boxSizing: "border-box", border: "2px dashed #C33", background: "rgba(204,51,51,.18)", pointerEvents: "none", zIndex: 1000 }} />}
+      {ghost && <div style={{ position: "fixed", left: ghost.x, top: ghost.y, width: dim(ghost.id)[0] * ppm, height: dim(ghost.id)[1] * ppm, transform: "translate(-50%,-50%)", boxSizing: "border-box", border: `2px dashed ${red(ghost.id)}`, background: tint(ghost.id, .18), pointerEvents: "none", zIndex: 1000 }} />}
       {list.some(m => !(seals.find(x => x.id === m.seal_id)?.width_mm > 0)) && <div style={{ fontSize: 12, color: "#B45309", marginBottom: 8 }}>有印章還沒設定尺寸，框只代表位置，大小不準。</div>}
       {list.length > 0 && <div style={{ fontSize: 12, color: "#777", marginBottom: 8 }}>用印位置：{[...new Set(list.map(m => m.page))].sort((a, b) => a - b).map(n => <button type="button" key={n} style={{ ...B, padding: "2px 8px", marginRight: 4, fontSize: 12 }} onClick={() => { setPage(n); setSel(null); }}>第 {n} 頁 ×{list.filter(m => m.page === n).length}</button>)}</div>}
       {(seams || []).length > 0 && doc.numPages > 1 && <div style={{ fontSize: 12, color: "#2563EB", marginBottom: 8, lineHeight: 1.5 }}>藍色虛線＝騎縫章，每頁都有一段{onSeams ? "，可以上下拖" : ""}。紙本是攤開實蓋，虛線只代表高度和哪些頁要蓋。</div>}
@@ -182,7 +184,7 @@ export default function PdfMarks({ buf, marks, seals, sealName, onChange, onRead
           return (
             <div key={i} data-mark={i} role={edit ? "button" : undefined} tabIndex={edit ? 0 : undefined} aria-label={`${sealName(m.seal_id)} 位置`}
               onPointerDown={e => down(e, i)} onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onKeyDown={e => key(e, i)} onFocus={() => edit && setSel(i)}
-              style={{ position: "absolute", left: `${m.x_mm / size.w * 100}%`, top: `${m.y_mm / size.h * 100}%`, width: `${w / size.w * 100}%`, height: `${h / size.h * 100}%`, transform: "translate(-50%,-50%)", boxSizing: "border-box", border: "2px dashed #C33", background: sel === i ? "rgba(204,51,51,.25)" : "rgba(204,51,51,.1)", color: "#C33", fontSize: Math.min(11, w * ppm / 2.8), whiteSpace: "nowrap", lineHeight: 1.2, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", cursor: edit ? "move" : "default", touchAction: edit ? "none" : "auto", overflow: "hidden", userSelect: "none", WebkitUserSelect: "none" }}>
+              style={{ position: "absolute", left: `${m.x_mm / size.w * 100}%`, top: `${m.y_mm / size.h * 100}%`, width: `${w / size.w * 100}%`, height: `${h / size.h * 100}%`, transform: "translate(-50%,-50%)", boxSizing: "border-box", border: `2px dashed ${red(m.seal_id)}`, background: tint(m.seal_id, sel === i ? .25 : .1), color: red(m.seal_id), fontSize: Math.min(11, w * ppm / 2.8), whiteSpace: "nowrap", lineHeight: 1.2, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", cursor: edit ? "move" : "default", touchAction: edit ? "none" : "auto", overflow: "hidden", userSelect: "none", WebkitUserSelect: "none" }}>
               <span style={{ transform: `rotate(${m.rotate}deg)`, pointerEvents: "none" }}>{sealName(m.seal_id).split(" ").pop()}</span>
             </div>
           );

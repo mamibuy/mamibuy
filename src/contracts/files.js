@@ -20,6 +20,17 @@ export const fetchStamped = async (supa, id, sha) => {
   if (await sha256(buf) !== sha) throw new Error("下載到的檔案和登記的不一致，請重新整理");
   return new Blob([buf], { type: "application/pdf" });
 };
+export const fetchFinal = async (supa, id, sha) => {
+  const buf = await (await ask(supa, `/contracts/${id}/final`)).arrayBuffer();
+  if (await sha256(buf) !== sha) throw new Error("下載到的檔案和登記的不一致，請重新整理");
+  return new Blob([buf], { type: "application/pdf" });
+};
+export const fetchLink = async (supa, id) => (await ask(supa, `/contracts/${id}/link`)).json();
+// 對方的用印框：用負的編號當成印章，和我方的章共用同一套拖放
+export const PARTY = { "-1": { kind: "大章", w: 30, h: 30 }, "-2": { kind: "小章", w: 18, h: 18 }, "-3": { kind: "簽名", w: 50, h: 20 } };
+export const partySeals = (type) => Object.entries(PARTY).filter(([, x]) => (x.kind === "簽名") === (type === "自然人")).map(([id, x]) => ({ id: Number(id), width_mm: x.w, height_mm: x.h }));
+export const toMarks = (list) => (list || []).map(({ kind, ...m }) => ({ ...m, seal_id: Number(Object.keys(PARTY).find(k => PARTY[k].kind === kind)) }));
+export const fromMarks = (list) => list.map(({ seal_id, ...m }) => ({ ...m, kind: PARTY[seal_id].kind }));
 // 電子用印：用密碼換一張新的登入憑證（密碼只送 Supabase，不經過 mini），用完立刻登出那一張，不影響現在的登入
 export const pressSeal = async (supa, c, seal_id, password) => {
   const email = (await supa.auth.getSession()).data?.session?.user?.email;

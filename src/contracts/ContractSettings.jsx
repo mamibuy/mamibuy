@@ -73,7 +73,7 @@ function Estamp({ row, companies, busy, solo, onSave }) {
         <div style={S.row}><b style={{ fontSize: 13 }}>合約類型</b>{["制式", "非制式"].map(k => box(k, v.kinds.includes(k), () => tog("kinds", k)))}</div>
         {box("申請人和核准過的人不能用印（核准與用印分兩個人）", v.two_people, () => setV({ ...v, two_people: !v.two_people }))}
       </div>
-      {v.two_people && solo && <p style={{ ...S.hint, color: "#B45309" }}>現在印章保管人同時是管理部或董事長關的唯一簽核人，這樣會蓋不了章。請先在下面把印章保管人換成另一個人。</p>}
+      {v.two_people && solo && <p style={{ ...S.hint, color: "#B45309" }}>現在印章保管人同時是管理部或董事長關的唯一簽核人，這樣會蓋不了章。請取消勾選上面這一條。</p>}
       {!v.two_people && <p style={{ ...S.hint, color: "#C33" }}>沒有勾：同一個人可以從核准一路做到蓋章。</p>}
       <div style={S.row}>
         {dirty && <button style={S.btn} disabled={busy} onClick={() => onSave(body)}>儲存</button>}
