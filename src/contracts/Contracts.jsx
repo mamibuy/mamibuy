@@ -18,7 +18,7 @@ const S = {
   row: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" },
   grid: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12, marginBottom: 12 },
 };
-const FORM = { title: "", counterparty: "", starts_on: "", ends_on: "", summary: "", company_ids: [], seal_ids: [], kind: "非制式", seal_mode: "紙本", vendor_signed: false, copies: 1, is_final: false, file_name: "", file_sha256: "", marks: [] };
+const FORM = { dept_id: "", title: "", counterparty: "", starts_on: "", ends_on: "", summary: "", company_ids: [], seal_ids: [], kind: "非制式", seal_mode: "紙本", vendor_signed: false, copies: 1, is_final: false, file_name: "", file_sha256: "", marks: [] };
 const Field = ({ label, children }) => <label style={{ display: "block" }}><span style={S.lbl}>{label}</span>{children}</label>;
 const Check = ({ label, checked, onChange }) => <label style={{ ...S.row, gap: 6, fontSize: 14, color: "#444", cursor: "pointer" }}><input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} />{label}</label>;
 const Pick = ({ label, value, options, onChange }) => (
@@ -43,8 +43,8 @@ function useContractFile(supa, c) {
 }
 
 // 申請／修改表單
-function Form({ supa, sealName, c, companies, seals, onSave, onCancel, busy }) {
-  const [v, setV] = useState(() => c ? Object.fromEntries(Object.keys(FORM).map(k => [k, c[k] ?? FORM[k]])) : FORM);
+function Form({ supa, sealName, c, companies, seals, departments, myDept, onSave, onCancel, busy }) {
+  const [v, setV] = useState(() => c ? Object.fromEntries(Object.keys(FORM).map(k => [k, c[k] ?? FORM[k]])) : { ...FORM, dept_id: departments.some(d => d.id === myDept && d.active) ? myDept : "" });
   const [reading, setReading] = useState(false);
   const set = (p) => setV(x => ({ ...x, ...p }));
   const toggle = (arr, id) => arr.includes(id) ? arr.filter(x => x !== id) : [...arr, id];
@@ -71,7 +71,8 @@ function Form({ supa, sealName, c, companies, seals, onSave, onCancel, busy }) {
       setFresh(b);
     } catch (err) { alert("❌ " + err.message); } finally { setReading(false); input.value = ""; }
   };
-  const off = busy || reading || !v.title.trim();
+  const off = busy || reading || !v.title.trim() || !v.dept_id;
+  const locked = !!c && (c.status !== "草稿" || c.round > 0); // 送出過就有編號，部門不能再換
   return (
     <div style={S.card}>
       <h3 style={S.h3}>{c ? `修改：${c.title}` : "申請用印"}</h3>
@@ -81,6 +82,9 @@ function Form({ supa, sealName, c, companies, seals, onSave, onCancel, busy }) {
         <Field label="對象"><input style={S.inp} value={v.counterparty} onChange={e => set({ counterparty: e.target.value })} /></Field>
         <Field label="期間起"><input type="date" style={S.inp} value={v.starts_on} onChange={e => set({ starts_on: e.target.value })} /></Field>
         <Field label="期間迄"><input type="date" style={S.inp} value={v.ends_on} onChange={e => set({ ends_on: e.target.value })} /></Field>
+        <Field label={locked ? "部門（送出過不能換）" : "部門"}><select aria-label="部門" style={S.inp} disabled={locked} value={v.dept_id} onChange={e => set({ dept_id: Number(e.target.value) || "" })}>
+          {!v.dept_id && <option value="">請選</option>}
+          {departments.filter(d => d.active || d.id === v.dept_id).map(d => <option key={d.id} value={d.id}>{d.code} {d.name}</option>)}</select></Field>
         <Field label="合約類型"><select style={S.inp} value={v.kind} onChange={e => set({ kind: e.target.value })}><option>非制式</option><option>制式</option></select></Field>
         <Field label="用印方式"><select style={S.inp} value={v.seal_mode} onChange={e => set({ seal_mode: e.target.value })}><option>紙本</option><option value="電子" disabled>電子（還沒開放）</option></select></Field>
         <Field label="份數"><input type="number" min="1" max="99" style={S.inp} value={v.copies} onChange={e => set({ copies: e.target.value })} /></Field>
@@ -159,16 +163,17 @@ export default function Contracts({ supa, currentUser }) {
     const res = await Promise.all([
       supa.from("contracts").select("*").order("id", { ascending: false }).limit(1000),
       supa.from("companies").select("*").order("sort"), supa.from("seals").select("*").order("id"),
-      supa.from("departments").select("*"), supa.rpc("contract_todo"), supa.rpc("contract_people"), supa.rpc("has_duty", { p_duty: "contract_admin" }),
+      supa.from("departments").select("*").order("sort"), supa.rpc("contract_todo"), supa.rpc("contract_people"), supa.rpc("has_duty", { p_duty: "contract_admin" }),
+      supa.from("user_departments").select("dept_id").eq("user_id", currentUser.id),
     ]);
     const bad = res.find(r => r.error);
     if (bad) {
       setError(["42P01", "PGRST202", "PGRST205"].includes(bad.error.code) ? "資料庫還沒執行第 2A 期 SQL（20261201000000_contract_phase2a.sql），執行後重新整理即可。" : "讀取失敗：" + bad.error.message);
       return null;
     }
-    const [contracts, companies, seals, departments, todo, people, isAdm] = res.map(r => r.data);
+    const [contracts, companies, seals, departments, todo, people, isAdm, mine] = res.map(r => r.data);
     setError("");
-    setDb({ contracts, companies, seals, departments, todo, people, isAdm: isAdm === true });
+    setDb({ contracts, companies, seals, departments, todo, people, isAdm: isAdm === true, myDept: mine[0]?.dept_id });
     return contracts;
   };
   useEffect(() => { load(); }, []);
@@ -243,10 +248,11 @@ export default function Contracts({ supa, currentUser }) {
       const { data: id, error: e } = await supa.rpc("contract_save", { p_id: c?.id ?? null, p_rev: c?.rev ?? null, p: v });
       if (e) { alert("❌ " + e.message); return; }
       const { data: fresh, error: e1 } = await supa.from("contracts").select("*").eq("id", id).single();
-      const { error: e2 } = e1 ? { error: e1 } : send ? await supa.rpc("contract_submit", { p_id: id, p_rev: fresh.rev }) : {};
+      const wrong = !e1 && fresh.dept_id !== v.dept_id; // 資料庫還是舊版時不會存部門，不能送出去
+      const { error: e2 } = e1 ? { error: e1 } : wrong ? { error: { message: "部門沒有存成你選的那個，請找管理員。" } } : send ? await supa.rpc("contract_submit", { p_id: id, p_rev: fresh.rev }) : {};
       await load();
       go({ name: "detail", id });
-      if (e2) alert("內容已存成草稿，但沒有送出：\n" + e2.message);
+      if (e2) alert("內容已儲存，但沒有完成：\n" + e2.message);
     } finally { setBusy(false); }
   };
 
@@ -258,7 +264,7 @@ export default function Contracts({ supa, currentUser }) {
   const sealName = (id) => { const s = db.seals.find(x => x.id === id); return s ? `${company(s.company_id)} ${s.kind}` : ""; };
   const dept = (id) => { const d = db.departments.find(x => x.id === id); return d ? `${d.code} ${d.name}` : ""; };
 
-  if (view.name === "form") return <Form supa={supa} sealName={sealName} c={view.contract} companies={db.companies} seals={db.seals} busy={busy} onSave={save} onCancel={() => go(view.contract ? { name: "detail", id: view.contract.id } : { name: "list" })} />;
+  if (view.name === "form") return <Form supa={supa} sealName={sealName} c={view.contract} companies={db.companies} seals={db.seals} departments={db.departments} myDept={db.myDept} busy={busy} onSave={save} onCancel={() => go(view.contract ? { name: "detail", id: view.contract.id } : { name: "list" })} />;
 
   if (view.name === "detail") {
     const c = db.contracts.find(x => x.id === view.id);
