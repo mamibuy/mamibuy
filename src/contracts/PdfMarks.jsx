@@ -9,7 +9,16 @@ const round = (n) => Math.round(n * 10) / 10;
 const keep = (n, half, max) => half * 2 >= max ? round(max / 2) : round(Math.min(Math.max(n, half), max - half)); // 整個框留在頁面內
 const UNKNOWN = 20; // 還沒設定尺寸的印章，先用 20 mm 代表位置
 
-export default function PdfMarks({ buf, marks, seals, sealName, onChange, onReady }) {
+// 騎縫章分到第幾條：8 頁一組，最後只剩 1 頁就併進前一組（和 mini 的 stamp.js 同一套）
+const G = 8;
+const slice = (i, n) => {
+  let g = Math.floor(i / G);
+  const last = Math.ceil(n / G) - 1, one = n % G === 1 && last > 0;
+  if (one && g === last) g--;
+  return { k: i - g * G, n: Math.min(n - g * G, G + (one && g === last - 1 ? 1 : 0)) };
+};
+
+export default function PdfMarks({ buf, marks, seals, sealName, onChange, onReady, seams, onSeams, onPages }) {
   const [doc, setDoc] = useState(null);
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
@@ -17,6 +26,7 @@ export default function PdfMarks({ buf, marks, seals, sealName, onChange, onRead
   const [pick, setPick] = useState(null); // 要放哪顆章
   const [sel, setSel] = useState(null);   // 選到第幾個框
   const canvas = useRef(null), box = useRef(null), drag = useRef(null), grab = useRef(null), focus = useRef(null);
+  const [minH, setMinH] = useState(0);
   const [ppm, setPpm] = useState(0);      // 螢幕上 1 公釐幾個像素，托盤的框才會和頁面一樣大
   const [ghost, setGhost] = useState(null); // 從托盤拖出來的框
   useEffect(() => {
@@ -30,8 +40,13 @@ export default function PdfMarks({ buf, marks, seals, sealName, onChange, onRead
 
   useEffect(() => {
     let live = true, d;
-    setDoc(null); setError(""); setPage(1); setSize(null); setSel(null);
-    openPdf(buf).then(x => { d = x; if (live) setDoc(x); else x.destroy(); }).catch(() => live && setError("PDF 打不開"));
+    setDoc(null); setMinH(0); setError(""); setPage(1); setSize(null); setSel(null);
+    openPdf(buf).then(async x => { d = x; if (!live) { x.destroy(); return; }
+      setDoc(x); onPages?.(x.numPages);
+      // 騎縫章要每一頁都放得下，所以以最矮的那頁為準（直式橫式混排）
+      let m = Infinity;
+      for (let i = 1; i <= x.numPages && live; i++) m = Math.min(m, (await x.getPage(i)).getViewport({ scale: 1 }).height * MM);
+      if (live) setMinH(m); }).catch(() => live && setError("PDF 打不開"));
     return () => { live = false; d?.destroy(); };
   }, [buf]);
   useEffect(() => {
@@ -105,6 +120,8 @@ export default function PdfMarks({ buf, marks, seals, sealName, onChange, onRead
     put(i, fit({ ...list[i], x_mm: list[i].x_mm + d[0], y_mm: list[i].y_mm + d[1] }));
   };
   useEffect(() => { if (focus.current === null) return; box.current?.querySelector(`[data-mark="${focus.current}"]`)?.focus({ preventScroll: true }); focus.current = null; }, [marks]);
+  const seamMove = (i, y) => { const h = dim(seams[i].seal_id)[1]; onSeams(seams.map((m, j) => j === i ? { ...m, y_mm: keep(y, h / 2 + 0.1, minH || Math.min(size.h, 210)) } : m)); };
+  const tug = useRef(null);
   if (error) return <div style={{ color: "#C33", fontSize: 14 }}>{error}</div>;
   if (!doc) return <div style={{ color: "#888", fontSize: 14 }}>開啟 PDF⋯</div>;
   const cur = sel !== null ? list[sel] : null;
@@ -143,8 +160,22 @@ export default function PdfMarks({ buf, marks, seals, sealName, onChange, onRead
       {ghost && <div style={{ position: "fixed", left: ghost.x, top: ghost.y, width: dim(ghost.id)[0] * ppm, height: dim(ghost.id)[1] * ppm, transform: "translate(-50%,-50%)", boxSizing: "border-box", border: "2px dashed #C33", background: "rgba(204,51,51,.18)", pointerEvents: "none", zIndex: 1000 }} />}
       {list.some(m => !(seals.find(x => x.id === m.seal_id)?.width_mm > 0)) && <div style={{ fontSize: 12, color: "#B45309", marginBottom: 8 }}>有印章還沒設定尺寸，框只代表位置，大小不準。</div>}
       {list.length > 0 && <div style={{ fontSize: 12, color: "#777", marginBottom: 8 }}>用印位置：{[...new Set(list.map(m => m.page))].sort((a, b) => a - b).map(n => <button type="button" key={n} style={{ ...B, padding: "2px 8px", marginRight: 4, fontSize: 12 }} onClick={() => { setPage(n); setSel(null); }}>第 {n} 頁 ×{list.filter(m => m.page === n).length}</button>)}</div>}
+      {(seams || []).length > 0 && doc.numPages > 1 && <div style={{ fontSize: 12, color: "#2563EB", marginBottom: 8, lineHeight: 1.5 }}>藍色虛線＝騎縫章，每頁都有一段{onSeams ? "，可以上下拖" : ""}。紙本是攤開實蓋，虛線只代表高度和哪些頁要蓋。</div>}
       <div ref={box} onPointerDown={place} style={{ position: "relative", width: "100%", maxWidth: 800, border: "1px solid #ddd", background: "#fff", cursor: edit && pick ? "crosshair" : "default", lineHeight: 0 }}>
         <canvas ref={canvas} style={{ width: "100%", height: "auto" }} />
+        {size && doc.numPages > 1 && (seams || []).map((m, i) => {
+          const [w, h] = dim(m.seal_id), p = slice(page - 1, doc.numPages), bg = "rgba(37,99,235,.14)";
+          return (
+            <div key={"seam" + m.seal_id} role={onSeams ? "slider" : undefined} tabIndex={onSeams ? 0 : undefined} aria-label={`${sealName(m.seal_id).split(" ")[0]} 騎縫章高度`} aria-valuenow={onSeams ? m.y_mm : undefined}
+              onPointerDown={e => { e.stopPropagation(); if (!onSeams) return; tug.current = m.y_mm - at(e)[1]; e.currentTarget.setPointerCapture(e.pointerId); }}
+              onPointerMove={e => { if (tug.current !== null && onSeams) seamMove(i, at(e)[1] + tug.current); }} onPointerUp={() => { tug.current = null; }} onPointerCancel={() => { tug.current = null; }}
+              onKeyDown={e => { const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d && onSeams) { e.preventDefault(); seamMove(i, m.y_mm + d); } }}
+              style={{ position: "absolute", right: 0, top: `${(m.y_mm - h / 2) / size.h * 100}%`, width: `max(${w / p.n / size.w * 100}%, ${onSeams ? 22 : 2}px)`, height: `${h / size.h * 100}%`, display: "flex", justifyContent: "flex-end", cursor: onSeams ? "ns-resize" : "default", touchAction: onSeams ? "none" : "auto" }}>
+              <div style={{ width: w / p.n * ppm, height: "100%", boxSizing: "border-box", border: "2px dashed #2563EB", borderRight: "none", background: bg }} />
+              <span style={{ position: "absolute", right: "100%", top: "50%", transform: "translateY(-50%)", marginRight: 4, fontSize: 11, lineHeight: 1.25, color: "#2563EB", background: "rgba(255,255,255,.85)", whiteSpace: "nowrap", textAlign: "right", pointerEvents: "none", userSelect: "none" }}>{sealName(m.seal_id).split(" ")[0]} 騎縫<br />第 {p.k + 1}／{p.n} 段</span>
+            </div>
+          );
+        })}
         {size && list.map((m, i) => {
           if (m.page !== page) return null;
           const [w, h] = dim(m.seal_id, m.rotate);

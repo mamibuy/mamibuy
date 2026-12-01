@@ -18,7 +18,7 @@ const S = {
   row: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" },
   grid: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12, marginBottom: 12 },
 };
-const FORM = { dept_id: "", title: "", counterparty: "", starts_on: "", ends_on: "", summary: "", company_ids: [], seal_ids: [], kind: "非制式", seal_mode: "紙本", vendor_signed: false, copies: 1, is_final: true, file_name: "", file_sha256: "", marks: [] };
+const FORM = { dept_id: "", title: "", counterparty: "", starts_on: "", ends_on: "", summary: "", company_ids: [], seal_ids: [], kind: "非制式", seal_mode: "紙本", vendor_signed: false, copies: 1, is_final: true, file_name: "", file_sha256: "", marks: [], seams: [] };
 const Field = ({ label, children }) => <label style={{ display: "block" }}><span style={S.lbl}>{label}</span>{children}</label>;
 const Check = ({ label, checked, onChange }) => <label style={{ ...S.row, gap: 6, fontSize: 14, color: "#444", cursor: "pointer" }}><input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} />{label}</label>;
 const Pick = ({ label, value, options, onChange }) => (
@@ -93,11 +93,15 @@ function Form({ supa, sealName, c, companies, seals, departments, myDept, onSave
   const set = (p) => setV(x => ({ ...x, ...p }));
   const toggle = (arr, id) => arr.includes(id) ? arr.filter(x => x !== id) : [...arr, id];
   // 取消印章時，它的框位一起拿掉
-  const setSeals = (seal_ids, more = {}) => set({ ...more, seal_ids, marks: v.marks.filter(m => seal_ids.includes(m.seal_id)) });
+  const setSeals = (seal_ids, more = {}) => set({ ...more, seal_ids, marks: v.marks.filter(m => seal_ids.includes(m.seal_id)), seams: (more.seams || v.seams).filter(m => seal_ids.includes(m.seal_id)) });
   const setCompany = (id) => {
     const company_ids = toggle(v.company_ids, id);
     setSeals(v.seal_ids.filter(s => company_ids.includes(seals.find(x => x.id === s)?.company_id)), { company_ids });
   };
+  // 騎縫章＝用大章蓋在每頁右緣；按下去會一起勾大章，兩家都有時上下錯開
+  const setSeam = (id) => v.seams.some(m => m.seal_id === id) ? set({ seams: v.seams.filter(m => m.seal_id !== id) })
+    : setSeals(v.seal_ids.includes(id) ? v.seal_ids : [...v.seal_ids, id], { seams: [...v.seams, { seal_id: id, y_mm: [105, 140, 70].find(y => v.seams.every(m => Math.abs(m.y_mm - y) >= 30)) ?? 175 }] });
+  const [pages, setPages] = useState(0);
   const old = useContractFile(supa, c);
   const [fresh, setFresh] = useState(null);
   const buf = fresh || (v.file_sha256 && v.file_sha256 === c?.file_sha256 ? old.buf : null);
@@ -112,16 +116,17 @@ function Form({ supa, sealName, c, companies, seals, departments, myDept, onSave
       const { sha256 } = await uploadPdf(supa, b);
       // 換成不同的檔，舊的框位就不能沿用
       setV(x => ({ ...x, file_name: pdf ? fs[0].name : fs[0].name.replace(/\.[^.]+$/, "") + ".pdf", file_sha256: sha256, marks: x.file_sha256 === sha256 ? x.marks : [] }));
-      setFresh(b);
+      setPages(0); setFresh(b);
     } catch (err) { alert("❌ " + err.message); } finally { setReading(false); input.value = ""; }
   };
   const off = busy || reading || !v.title.trim() || !v.dept_id;
   const locked = !!c && (c.status !== "草稿" || c.round > 0); // 送出過就有編號，部門不能再換
   const open = companies.filter(x => x.seal_enabled);
   const marked = v.seal_ids.filter(id => !v.marks.some(m => m.seal_id === id)).map(sealName);
+  const overlap = v.seams.some((a, i) => v.seams.some((b, j) => i < j && Math.abs(a.y_mm - b.y_mm) < [a, b].reduce((n, m) => n + Number(seals.find(x => x.id === m.seal_id)?.height_mm || 0), 0) / 2));
   const lack = [[v.title.trim(), "合約名稱"], [v.dept_id, "部門"], [String(v.counterparty || "").trim(), "對象"], [v.starts_on && v.ends_on, "期間"], [String(v.summary || "").trim(), "摘要"],
     [v.company_ids.length && v.company_ids.every(id => seals.some(x => x.company_id === id && v.seal_ids.includes(x.id))), "公司與印章"],
-    [v.file_sha256, "合約檔"], [!v.file_sha256 || !marked.length, `用印位置（${marked.join("、")}）`], [v.is_final, "確認最終版本"]].filter(([ok]) => !ok).map(([, n]) => n);
+    [v.file_sha256, "合約檔"], [!v.file_sha256 || !marked.length, `用印位置（${marked.join("、")}）`], [!v.seams.length || pages !== 1, "合約只有一頁，請取消騎縫章"], [!overlap, "騎縫章重疊，請上下錯開"], [v.is_final, "確認最終版本"]].filter(([ok]) => !ok).map(([, n]) => n);
   const dates = v.starts_on && v.ends_on && v.starts_on > v.ends_on;
   return (
     <div className="cf">
@@ -163,7 +168,9 @@ function Form({ supa, sealName, c, companies, seals, departments, myDept, onSave
             <div key={co.id} className={on ? "cf-co on" : "cf-co"}>
               <label className="cf-check"><input type="checkbox" checked={on} onChange={() => setCompany(co.id)} /><span><b>{co.short_name}</b>{co.full_name && <small>{co.full_name}</small>}</span></label>
               {on && <div className="cf-opts">{seals.filter(x => x.company_id === co.id && x.active).map(x =>
-                <label key={x.id} className="cf-opt"><input type="checkbox" checked={v.seal_ids.includes(x.id)} onChange={() => setSeals(toggle(v.seal_ids, x.id))} /><span>{x.kind}</span></label>)}</div>}
+                <label key={x.id} className="cf-opt"><input type="checkbox" checked={v.seal_ids.includes(x.id)} onChange={() => setSeals(toggle(v.seal_ids, x.id))} /><span>{x.kind}</span></label>)}
+                {seals.filter(x => x.company_id === co.id && x.active && x.kind === "大章" && x.height_mm > 0).map(x =>
+                <label key={"seam" + x.id} className="cf-opt" title="用大章蓋在每一頁的右緣"><input type="checkbox" disabled={pages === 1 && !v.seams.some(m => m.seal_id === x.id)} checked={v.seams.some(m => m.seal_id === x.id)} onChange={() => setSeam(x.id)} /><span>騎縫章</span></label>)}</div>}
             </div>); })}
         </div>
         <label className="cf-check"><input type="checkbox" checked={!!v.vendor_signed} onChange={e => set({ vendor_signed: e.target.checked })} /><span>對方已先用印</span></label>
@@ -177,7 +184,7 @@ function Form({ supa, sealName, c, companies, seals, departments, myDept, onSave
         </label>
         {!fresh && old.error && v.file_sha256 && <div className="cf-err">{old.error}</div>}
         {buf && <div style={{ marginTop: 16 }}><b className="cf-l">用印位置（每顆章至少放一個）</b>
-          <Suspense fallback="載入中⋯"><PdfMarks buf={buf} marks={v.marks} seals={seals.filter(x => v.seal_ids.includes(x.id))} sealName={sealName} onChange={marks => set({ marks })} /></Suspense></div>}
+          <Suspense fallback="載入中⋯"><PdfMarks buf={buf} marks={v.marks} seals={seals.filter(x => v.seal_ids.includes(x.id))} sealName={sealName} onChange={marks => set({ marks })} seams={v.seams} onSeams={seams => set({ seams })} onPages={setPages} /></Suspense></div>}
       </section>
       <footer>
         <label className="cf-check"><input type="checkbox" checked={!!v.is_final} onChange={e => set({ is_final: e.target.checked })} /><span>用印合約為最終版本</span></label>
@@ -322,7 +329,7 @@ export default function Contracts({ supa, currentUser }) {
       if (e) { alert("❌ " + e.message); return; }
       const { data: fresh, error: e1 } = await supa.from("contracts").select("*").eq("id", id).single();
       const wrong = !e1 && fresh.dept_id !== v.dept_id; // 資料庫還是舊版時不會存部門，不能送出去
-      const { error: e2 } = e1 ? { error: e1 } : wrong ? { error: { message: "部門沒有存成你選的那個，請找管理員。" } } : send ? await supa.rpc("contract_submit", { p_id: id, p_rev: fresh.rev }) : {};
+      const { error: e2 } = e1 ? { error: e1 } : wrong ? { error: { message: "部門沒有存成你選的那個，請找管理員。" } } : !e1 && (fresh.seams || []).length !== v.seams.length ? { error: { message: "騎縫章沒有存進去，請找管理員。" } } : send ? await supa.rpc("contract_submit", { p_id: id, p_rev: fresh.rev }) : {};
       await load();
       go({ name: "detail", id });
       if (e2) alert("內容已儲存，但沒有完成：\n" + e2.message);
@@ -347,7 +354,7 @@ export default function Contracts({ supa, currentUser }) {
     const stamps = todo.filter(x => x.task === "stamp");
     const args = { p_id: c.id, p_rev: c.rev };
     const rows = [["歸檔流水號", c.archive_no], ["編號", c.contract_no || (c.status === "草稿" ? "送出後取號" : c.status === "作廢" ? "沒有取號" : FILES_URL ? "取號中⋯" : "取號中（登記表還沒接上）")], ["申請人", name(c.applicant_id)], ["部門", dept(c.dept_id)], ["公司", c.company_ids.map(company).join("、")],
-      ["對象", c.counterparty], ["期間", c.starts_on && `${c.starts_on} ～ ${c.ends_on || ""}`], ["類型", c.kind], ["用印方式", c.seal_mode], ["申請用章", c.seal_ids.map(sealName).join("、")], ["份數", c.copies],
+      ["對象", c.counterparty], ["期間", c.starts_on && `${c.starts_on} ～ ${c.ends_on || ""}`], ["類型", c.kind], ["用印方式", c.seal_mode], ["申請用章", c.seal_ids.map(sealName).join("、")], ["騎縫章", (c.seams || []).map(m => company(db.seals.find(x => x.id === m.seal_id)?.company_id)).join("、")], ["份數", c.copies],
       ["對方先用印", c.vendor_signed ? "是" : "否"], ["合約檔", c.file_name], ["摘要", c.summary], ["歸檔位置", c.location]];
     const stamped = steps.some(x => x.round === c.round && x.action === "用印");
     const canEdit = mine && ["草稿", "退回"].includes(c.status);
@@ -360,6 +367,7 @@ export default function Contracts({ supa, currentUser }) {
         {stamps.length > 0 && <div style={{ ...S.card, border: "2px solid #B45309" }}>
           <h3 style={S.h3}>輪到你用印（紙本）</h3>
           {!c.contract_no && <p style={S.hint}>還沒取得合約編號，取號後才能用印。</p>}
+          {stamps.some(x => c.seams?.some(m => m.seal_id === x.seal_id)) && <p style={{ ...S.hint, color: "#B45309", fontWeight: 600 }}>這份要蓋騎縫章：把每一份合約攤開，用大章蓋在右緣，每一頁都要蓋到。高度看下面合約檔右邊的虛線。</p>}
           <div style={{ ...S.row, marginBottom: 12 }}>{stamps.map(x => <button key={x.seal_id} style={{ ...S.btn, opacity: c.contract_no ? 1 : 0.4 }} disabled={busy || !c.contract_no} onClick={() => doStamp(x.seal_id)}>已蓋好 {sealName(x.seal_id)}</button>)}</div>
           {!stamped && <div style={S.row}><input aria-label="退回原因" placeholder="退回原因" style={{ ...S.inp, width: 260 }} value={text} onChange={e => setText(e.target.value)} /><button style={{ ...S.btn2, color: "#C33", opacity: text.trim() ? 1 : 0.4 }} disabled={busy || !text.trim()} onClick={() => call("contract_act", { ...args, p_action: "退回", p_checks: {}, p_comment: text })}>退回</button></div>}
         </div>}
@@ -381,7 +389,7 @@ export default function Contracts({ supa, currentUser }) {
           <h3 style={S.h3}>合約檔與用印位置</h3>
           {file.error && <p style={{ color: "#C33", fontSize: 14 }}>{file.error}</p>}
           {!file.error && !file.buf && <p style={S.hint}>下載中⋯</p>}
-          {file.buf && <Suspense fallback="載入中⋯"><PdfMarks key={c.file_sha256} buf={file.buf} marks={c.marks} seals={db.seals.filter(x => c.seal_ids.includes(x.id))} sealName={sealName} onReady={() => setSeenSha(c.file_sha256)} /></Suspense>}
+          {file.buf && <Suspense fallback="載入中⋯"><PdfMarks key={c.file_sha256} buf={file.buf} marks={c.marks} seams={c.seams} seals={db.seals.filter(x => c.seal_ids.includes(x.id))} sealName={sealName} onReady={() => setSeenSha(c.file_sha256)} /></Suspense>}
         </div>}
         <div style={S.card}>
           <h3 style={S.h3}>簽核紀錄</h3>
