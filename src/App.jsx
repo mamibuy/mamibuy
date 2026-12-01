@@ -216,10 +216,10 @@ const ITEMS_CATALOG = [
 let COMPANIES = ["紳太","匯太","和和研"]; // 登入後改用資料庫 companies 表；讀不到就用這份
 const ROLES = {applicant:"申請者",manager:"公司主管",finance:"財務部",admin:"管理員",clerk:"行政"};
 const ROLE_PERMS = {
-  applicant: ["invoice-form","projects"],
-  clerk:     ["invoice-form","projects"],
-  manager:   ["dashboard","invoice-form","projects","vendors"],
-  finance:   ["dashboard","invoice-form","projects","csv"],
+  applicant: ["invoice-form","projects","contracts"],
+  clerk:     ["invoice-form","projects","contracts"],
+  manager:   ["dashboard","invoice-form","projects","vendors","contracts"],
+  finance:   ["dashboard","invoice-form","projects","csv","contracts"],
   admin:     ["dashboard","invoice-form","projects","vendors","csv","users","contracts","contract-settings"],
 };
 const defaultPageFor = (role) => ROLE_PERMS[role]?.includes("dashboard") ? "dashboard" : (ROLE_PERMS[role]?.[0] || "dashboard");
@@ -3077,7 +3077,7 @@ export default function App() {
     {id:"dashboard",label:"儀表板",icon:"📊"},{id:"invoice-form",label:"申請發票",icon:"📄"},
     {id:"projects",label:"進度",icon:"🧾"},{id:"vendors",label:"廠商管理",icon:"🏢"},
     {id:"csv",label:"銀行對賬",icon:"🏦"},{id:"users",label:"帳號管理",icon:"👥"},
-    // 合約用印：檔案服務（第 2B 期）完成前只開給 admin
+    // 合約用印開給所有角色，看得到哪些合約由資料庫決定；合約設定只有 admin
     {id:"contracts",label:"合約用印",icon:"📑"},{id:"contract-settings",label:"合約設定",icon:"🔏"},
   ];
   const navItems = ALL_NAV.filter(item => canAccess(item.id));
