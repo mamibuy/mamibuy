@@ -405,7 +405,7 @@ export default function Contracts({ supa, currentUser }) {
   return (
     <div>
       <div style={{ ...S.row, justifyContent: "space-between", marginBottom: 12 }}><h2 style={{ ...S.h2, margin: 0 }}>📑 合約用印</h2><button style={S.btn} onClick={() => go({ name: "form" })}>＋ 申請用印</button></div>
-      <div style={{ ...S.card, background: "#FFFBEB", fontSize: 13, color: "#92400E" }}>測試中，只有管理員看得到：{FILES_URL ? "" : "還沒接上檔案上傳與合約編號登記，"}請先不要用來送正式合約。</div>
+      {!FILES_URL && <div style={{ ...S.card, background: "#FFFBEB", fontSize: 13, color: "#92400E" }}>還沒接上檔案上傳與合約編號登記，請先不要用來送正式合約。</div>}
       <div style={{ ...S.row, marginBottom: 12 }}>
         {[["todo", "待我處理"], ["mine", "我的合約"], ["all", "看得到的全部"]].map(([k, l]) => <button key={k} style={tab === k ? S.btn : S.btn2} onClick={() => setTab(k)}>{l}（{lists[k].length}）</button>)}
       </div>
