@@ -18,7 +18,7 @@ const S = {
   row: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" },
   grid: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12, marginBottom: 12 },
 };
-const FORM = { dept_id: "", title: "", counterparty: "", starts_on: "", ends_on: "", summary: "", company_ids: [], seal_ids: [], kind: "非制式", seal_mode: "紙本", vendor_signed: false, copies: 1, is_final: false, file_name: "", file_sha256: "", marks: [] };
+const FORM = { dept_id: "", title: "", counterparty: "", starts_on: "", ends_on: "", summary: "", company_ids: [], seal_ids: [], kind: "非制式", seal_mode: "紙本", vendor_signed: false, copies: 1, is_final: true, file_name: "", file_sha256: "", marks: [] };
 const Field = ({ label, children }) => <label style={{ display: "block" }}><span style={S.lbl}>{label}</span>{children}</label>;
 const Check = ({ label, checked, onChange }) => <label style={{ ...S.row, gap: 6, fontSize: 14, color: "#444", cursor: "pointer" }}><input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} />{label}</label>;
 const Pick = ({ label, value, options, onChange }) => (
@@ -41,6 +41,50 @@ function useContractFile(supa, c) {
   }, [c?.id, c?.file_sha256]);
   return st.sha && st.sha !== c?.file_sha256 ? {} : st; // 換檔的那一刻不要拿到舊檔
 }
+
+// 申請表的樣式（只影響 .cf 裡面）
+const CSS = `
+.cf{max-width:920px;margin:0 auto;background:#fff;border-radius:16px;border:1px solid #F0F0F0;box-shadow:0 2px 12px rgba(0,0,0,.05);color:#1a1a2e}
+.cf-head{padding:26px 32px 20px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.cf-head h2{margin:0;font-size:22px;font-weight:700}.cf-head span{font-size:13px;color:#777;overflow-wrap:anywhere}
+.cf section{padding:22px 32px 24px;border-top:1px solid #F1F1F4}
+.cf h3{margin:0 0 14px;font-size:15px;font-weight:700;padding-left:10px;border-left:3px solid #F2A0A0;line-height:1.3}
+.cf-hint{font-size:13px;color:#6b6b78;line-height:1.6;margin:0 0 12px}
+.cf-note{margin:0 32px 20px;padding:10px 14px;background:#FFFBEB;color:#92400E;border-radius:10px;font-size:13px;line-height:1.6}
+.cf-err{color:#C33;font-size:13px;margin-top:6px}
+.cf-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.cf-grid>*{grid-column:span 2;min-width:0}.cf-grid>.w4{grid-column:1/-1}.cf-grid>.w1{grid-column:span 1}
+.cf-grid label>b,.cf-l{display:block;font-size:13px;font-weight:600;color:#555;margin-bottom:6px}
+.cf input:not([type=radio]):not([type=checkbox]):not([type=file]),.cf textarea{width:100%;box-sizing:border-box;min-height:44px;border:1px solid #DDDDE4;border-radius:10px;padding:10px 12px;font:inherit;font-size:15px;color:inherit;background:#fff}
+.cf textarea{display:block;line-height:1.6;resize:vertical}
+.cf input:focus-visible,.cf textarea:focus-visible{outline:none;border-color:#E07C7C!important;box-shadow:0 0 0 3px #F2A0A040}
+.cf ::placeholder{color:#8a8a96}
+.cf-opts{display:flex;flex-wrap:wrap;gap:8px}
+.cf-opt{position:relative;cursor:pointer}.cf-opt input{position:absolute;inset:0;opacity:0;margin:0;cursor:inherit}
+.cf-opt span{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 16px;border:1px solid #DDDDE4;border-radius:999px;font-size:14px;color:#444;background:#fff}
+.cf-opt span b{font-weight:700;letter-spacing:.5px}
+.cf-opt:hover input:not(:disabled)+span{border-color:#E9A0A0}
+.cf-opt input:checked+span{border-color:#D96A6A;background:#FFF1F1;color:#A63A3A;font-weight:600}
+.cf-opt input:focus-visible+span{box-shadow:0 0 0 3px #F2A0A066}
+.cf-opt input:disabled{cursor:not-allowed}.cf-opt input:disabled:not(:checked)+span{color:#8a8a96;background:#F7F7F9}
+.cf-cos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 14px;align-items:start}
+.cf section>.cf-l{margin-top:18px}
+.cf-co{border:1px solid #DDDDE4;border-radius:14px;padding:6px 16px}.cf-co.on{border-color:#D96A6A;background:#FFFAFA;padding-bottom:16px}
+.cf-check{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;cursor:pointer}
+.cf-check input{width:18px;height:18px;margin:0;accent-color:#D05E5E;flex:none}
+.cf-check small{display:block;font-size:12px;color:#777;font-weight:400}.cf-co .cf-opts{padding-left:28px;margin-top:4px}
+.cf-drop{position:relative;display:block;text-align:center;padding:28px 16px;border:1.5px dashed #CFCFD8;border-radius:14px;background:#FBFBFD;cursor:pointer}
+.cf-drop input{position:absolute;inset:0;opacity:0;cursor:inherit;width:100%}
+.cf-drop b{display:block;font-size:15px;overflow-wrap:anywhere}.cf-drop small{display:block;margin-top:6px;font-size:13px;color:#6b6b78}
+.cf-drop:hover:not(.off),.cf-drop:focus-within{border-color:#E07C7C;background:#FFF7F7}.cf-drop.off{cursor:not-allowed;color:#777}
+.cf footer{padding:18px 32px 26px;border-top:1px solid #F1F1F4}
+.cf footer .cf-hint{margin:4px 0 0}
+.cf-act{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.cf-act button{min-height:46px;padding:0 24px;border-radius:12px;border:1px solid #D5D5DD;background:#fff;color:#333;font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.cf-act .go{background:#1a1a2e;border-color:#1a1a2e;color:#fff}.cf-act .txt{border-color:transparent;color:#666;font-weight:400}
+.cf-act button:disabled{opacity:.4;cursor:not-allowed}.cf-act button:focus-visible{outline:none;box-shadow:0 0 0 3px #F2A0A088}
+@media(max-width:640px){.cf-head{padding:20px 18px 16px}.cf section,.cf footer{padding-left:18px;padding-right:18px}.cf-note{margin:0 18px 16px}.cf-grid{gap:14px}.cf-grid>*,.cf-grid>.w1{grid-column:1/-1}.cf-grid>label:has([type=date]){grid-column:span 2}.cf-cos{grid-template-columns:1fr}.cf input[type=date]{padding:10px 6px;font-size:14px}.cf-act .go{flex:1 1 100%}}
+`;
 
 // 申請／修改表單
 function Form({ supa, sealName, c, companies, seals, departments, myDept, onSave, onCancel, busy }) {
@@ -67,54 +111,83 @@ function Form({ supa, sealName, c, companies, seals, departments, myDept, onSave
       const b = pdf ? await fs[0].arrayBuffer() : await imagesToPdf(fs);
       const { sha256 } = await uploadPdf(supa, b);
       // 換成不同的檔，舊的框位就不能沿用
-      setV(x => ({ ...x, file_name: pdf ? fs[0].name : fs[0].name.replace(/\.[^.]+$/, "") + ".pdf", file_sha256: sha256, is_final: false, marks: x.file_sha256 === sha256 ? x.marks : [] }));
+      setV(x => ({ ...x, file_name: pdf ? fs[0].name : fs[0].name.replace(/\.[^.]+$/, "") + ".pdf", file_sha256: sha256, marks: x.file_sha256 === sha256 ? x.marks : [] }));
       setFresh(b);
     } catch (err) { alert("❌ " + err.message); } finally { setReading(false); input.value = ""; }
   };
   const off = busy || reading || !v.title.trim() || !v.dept_id;
   const locked = !!c && (c.status !== "草稿" || c.round > 0); // 送出過就有編號，部門不能再換
+  const open = companies.filter(x => x.seal_enabled);
+  const marked = v.seal_ids.filter(id => !v.marks.some(m => m.seal_id === id)).map(sealName);
+  const lack = [[v.title.trim(), "合約名稱"], [v.dept_id, "部門"], [String(v.counterparty || "").trim(), "對象"], [v.starts_on && v.ends_on, "期間"], [String(v.summary || "").trim(), "摘要"],
+    [v.company_ids.length && v.company_ids.every(id => seals.some(x => x.company_id === id && v.seal_ids.includes(x.id))), "公司與印章"],
+    [v.file_sha256, "合約檔"], [!v.file_sha256 || !marked.length, `用印位置（${marked.join("、")}）`], [v.is_final, "確認最終版本"]].filter(([ok]) => !ok).map(([, n]) => n);
+  const dates = v.starts_on && v.ends_on && v.starts_on > v.ends_on;
   return (
-    <div style={S.card}>
-      <h3 style={S.h3}>{c ? `修改：${c.title}` : "申請用印"}</h3>
-      {c?.status === "退回" && <p style={{ ...S.hint, color: "#92400E" }}>只改合約名稱或摘要，送出後會回到「{STEP[c.step]}」；改其他內容會從部門主管重新簽。</p>}
-      <div style={S.grid}>
-        <Field label="合約名稱"><input style={S.inp} value={v.title} onChange={e => set({ title: e.target.value })} /></Field>
-        <Field label="對象"><input style={S.inp} value={v.counterparty} onChange={e => set({ counterparty: e.target.value })} /></Field>
-        <Field label="期間起"><input type="date" style={S.inp} value={v.starts_on} onChange={e => set({ starts_on: e.target.value })} /></Field>
-        <Field label="期間迄"><input type="date" style={S.inp} value={v.ends_on} onChange={e => set({ ends_on: e.target.value })} /></Field>
-        <Field label={locked ? "部門（送出過不能換）" : "部門"}><select aria-label="部門" style={S.inp} disabled={locked} value={v.dept_id} onChange={e => set({ dept_id: Number(e.target.value) || "" })}>
-          {!v.dept_id && <option value="">請選</option>}
-          {departments.filter(d => d.active || d.id === v.dept_id).map(d => <option key={d.id} value={d.id}>{d.code} {d.name}</option>)}</select></Field>
-        <Field label="合約類型"><select style={S.inp} value={v.kind} onChange={e => set({ kind: e.target.value })}><option>非制式</option><option>制式</option></select></Field>
-        <Field label="用印方式"><select style={S.inp} value={v.seal_mode} onChange={e => set({ seal_mode: e.target.value })}><option>紙本</option><option value="電子" disabled>電子（還沒開放）</option></select></Field>
-        <Field label="份數"><input type="number" min="1" max="99" style={S.inp} value={v.copies} onChange={e => set({ copies: e.target.value })} /></Field>
-      </div>
-      <Field label="摘要"><textarea rows={3} style={{ ...S.inp, marginBottom: 12, fontFamily: "inherit" }} value={v.summary} onChange={e => set({ summary: e.target.value })} /></Field>
-      <span style={S.lbl}>公司與印章</span>
-      {companies.filter(x => x.seal_enabled).map(co => (
-        <div key={co.id} style={{ ...S.row, gap: 16, marginBottom: 8 }}>
-          <Check label={co.short_name} checked={v.company_ids.includes(co.id)} onChange={() => setCompany(co.id)} />
-          {v.company_ids.includes(co.id) && seals.filter(s => s.company_id === co.id && s.active).map(s =>
-            <Check key={s.id} label={s.kind} checked={v.seal_ids.includes(s.id)} onChange={() => setSeals(toggle(v.seal_ids, s.id))} />)}
+    <div className="cf">
+      <style>{CSS}</style>
+      <div className="cf-head"><h2>{c ? "修改合約" : "申請用印"}</h2><span>{c ? c.title : "填好送出後，會依序送給主管與各關簽核"}</span></div>
+      {c?.status === "退回" && <p className="cf-note">只改合約名稱或摘要，送出後會回到「{STEP[c.step]}」；改其他內容會從部門主管重新簽。</p>}
+      <section>
+        <h3>合約資料</h3>
+        <div className="cf-grid">
+          <label className="w2"><b>合約名稱</b><input value={v.title} onChange={e => set({ title: e.target.value })} /></label>
+          <label className="w2"><b>對象</b><input value={v.counterparty} placeholder="公司或個人全名" onChange={e => set({ counterparty: e.target.value })} /></label>
+          <label><b>期間起</b><input type="date" value={v.starts_on} onChange={e => set({ starts_on: e.target.value })} /></label>
+          <label><b>期間迄</b><input type="date" value={v.ends_on} onChange={e => set({ ends_on: e.target.value })} /></label>
+          {dates && <div className="cf-err w4">期間迄不能早於期間起</div>}
+          <label className="w4"><b>摘要</b><textarea rows={3} value={v.summary} placeholder="合作內容、金額、付款條件等重點" onChange={e => set({ summary: e.target.value })} /></label>
         </div>
-      ))}
-      <div style={{ margin: "12px 0" }}>
-        <span style={S.lbl}>合約檔（A4 的 PDF，或 JPG／PNG 掃描檔）</span>
-        <input type="file" multiple accept="application/pdf,image/jpeg,image/png" aria-label="合約檔" disabled={reading || !FILES_URL} onChange={pickFile} />
-        <div style={S.hint}>{!FILES_URL ? "檔案服務還沒接上，先不能上傳。" : reading ? "上傳與檢查中⋯" : v.file_name ? `目前：${v.file_name}` : "還沒選檔"}</div>
-        {!fresh && old.error && v.file_sha256 && <div style={{ color: "#C33", fontSize: 13 }}>{old.error}</div>}
-        {buf && <div style={{ marginTop: 12 }}><span style={S.lbl}>用印位置（每顆章至少放一個）</span>
+      </section>
+      <section>
+        <h3>歸屬部門與編號</h3>
+        <p className="cf-hint">{locked ? "這份合約送出過，部門與編號不能再換。" : "這份合約屬於哪個部門，就用哪個編號開頭，並送給該部門主管。"}</p>
+        <div className="cf-opts" role="radiogroup" aria-label="部門">
+          {departments.filter(d => d.active || d.id === v.dept_id).map(d => (
+            <label key={d.id} className="cf-opt"><input type="radio" name="cf-dept" disabled={locked} checked={v.dept_id === d.id} onChange={() => set({ dept_id: d.id })} /><span><b>{d.code}</b>{d.name}</span></label>))}
+        </div>
+      </section>
+      <section>
+        <h3>用印方式</h3>
+        <div className="cf-grid">
+          <div className="w1"><b className="cf-l">合約類型</b><div className="cf-opts">
+            {["非制式", "制式"].map(k => <label key={k} className="cf-opt"><input type="radio" name="cf-kind" checked={v.kind === k} onChange={() => set({ kind: k })} /><span>{k}</span></label>)}</div></div>
+          <div className="w2"><b className="cf-l">蓋章方式</b><div className="cf-opts">
+            <label className="cf-opt"><input type="radio" name="cf-mode" checked={v.seal_mode === "紙本"} onChange={() => set({ seal_mode: "紙本" })} /><span>紙本</span></label>
+            <label className="cf-opt"><input type="radio" name="cf-mode" disabled checked={v.seal_mode === "電子"} onChange={() => {}} /><span>電子（還沒開放）</span></label></div></div>
+          <label className="w1"><b>份數</b><input type="number" min="1" max="99" value={v.copies} onChange={e => set({ copies: e.target.value })} /></label>
+        </div>
+        <b className="cf-l">公司與印章</b>
+        <div className="cf-cos">
+          {open.map(co => { const on = v.company_ids.includes(co.id); return (
+            <div key={co.id} className={on ? "cf-co on" : "cf-co"}>
+              <label className="cf-check"><input type="checkbox" checked={on} onChange={() => setCompany(co.id)} /><span><b>{co.short_name}</b>{co.full_name && <small>{co.full_name}</small>}</span></label>
+              {on && <div className="cf-opts">{seals.filter(x => x.company_id === co.id && x.active).map(x =>
+                <label key={x.id} className="cf-opt"><input type="checkbox" checked={v.seal_ids.includes(x.id)} onChange={() => setSeals(toggle(v.seal_ids, x.id))} /><span>{x.kind}</span></label>)}</div>}
+            </div>); })}
+        </div>
+        <label className="cf-check"><input type="checkbox" checked={!!v.vendor_signed} onChange={e => set({ vendor_signed: e.target.checked })} /><span>對方已先用印</span></label>
+      </section>
+      <section>
+        <h3>合約檔</h3>
+        <label className={FILES_URL && !reading ? "cf-drop" : "cf-drop off"} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (FILES_URL && !reading) pickFile({ target: { files: e.dataTransfer.files, value: "" } }); }}>
+          <input type="file" multiple accept="application/pdf,image/jpeg,image/png" aria-label="合約檔" disabled={reading || !FILES_URL} onChange={pickFile} />
+          <b>{!FILES_URL ? "檔案上傳還沒開放" : reading ? "上傳與檢查中⋯" : v.file_name || "選擇檔案，或拖曳到這裡"}</b>
+          <small>{v.file_name && FILES_URL ? "點一下可以換檔，換檔後要重新框用印位置" : "正 A4 的 PDF，或一到多張 JPG／PNG 掃描檔"}</small>
+        </label>
+        {!fresh && old.error && v.file_sha256 && <div className="cf-err">{old.error}</div>}
+        {buf && <div style={{ marginTop: 16 }}><b className="cf-l">用印位置（每顆章至少放一個）</b>
           <Suspense fallback="載入中⋯"><PdfMarks buf={buf} marks={v.marks} seals={seals.filter(x => v.seal_ids.includes(x.id))} sealName={sealName} onChange={marks => set({ marks })} /></Suspense></div>}
-      </div>
-      <div style={{ ...S.row, gap: 16, marginBottom: 16 }}>
-        <Check label="對方已先用印" checked={v.vendor_signed} onChange={x => set({ vendor_signed: x })} />
-        <Check label="用印合約為最終版本" checked={v.is_final} onChange={x => set({ is_final: x })} />
-      </div>
-      <div style={S.row}>
-        <button style={{ ...S.btn, opacity: off || !v.is_final ? 0.4 : 1 }} disabled={off || !v.is_final} onClick={() => onSave(v, true)}>送出簽核</button>
-        <button style={{ ...S.btn2, opacity: off ? 0.4 : 1 }} disabled={off} onClick={() => onSave(v, false)}>存草稿</button>
-        <button style={S.btn2} disabled={busy} onClick={onCancel}>取消</button>
-      </div>
+      </section>
+      <footer>
+        <label className="cf-check"><input type="checkbox" checked={!!v.is_final} onChange={e => set({ is_final: e.target.checked })} /><span>用印合約為最終版本</span></label>
+        {lack.length > 0 && <div className="cf-hint" aria-live="polite">送出前還缺：{lack.join("、")}</div>}
+        <div className="cf-act">
+          <button className="go" disabled={off || lack.length > 0 || dates} onClick={() => onSave(v, true)}>送出簽核</button>
+          <button disabled={off || dates} onClick={() => onSave(v, false)}>存草稿</button>
+          <button className="txt" disabled={busy} onClick={onCancel}>取消</button>
+        </div>
+      </footer>
     </div>
   );
 }
