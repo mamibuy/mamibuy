@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { FILES_URL, fetchContract, fetchSlip, imagesToPdf, uploadPdf } from "./files.js";
+import { FILES_URL, fetchContract, fetchSlip, fetchStamped, pressSeal, imagesToPdf, uploadPdf } from "./files.js";
 const PdfMarks = lazy(() => import("./PdfMarks.jsx"));
 
 // 合約用印（第 2A 期）：申請、簽核、紙本用印、廠商用印、歸檔、簽收。
@@ -87,7 +87,7 @@ const CSS = `
 `;
 
 // 申請／修改表單
-function Form({ supa, sealName, c, companies, seals, departments, myDept, onSave, onCancel, busy }) {
+function Form({ supa, sealName, c, companies, seals, departments, myDept, estamp, onSave, onCancel, busy }) {
   const [v, setV] = useState(() => c ? Object.fromEntries(Object.keys(FORM).map(k => [k, c[k] ?? FORM[k]])) : { ...FORM, dept_id: departments.some(d => d.id === myDept && d.active) ? myDept : "" });
   const [reading, setReading] = useState(false);
   const set = (p) => setV(x => ({ ...x, ...p }));
@@ -102,6 +102,9 @@ function Form({ supa, sealName, c, companies, seals, departments, myDept, onSave
   const setSeam = (id) => v.seams.some(m => m.seal_id === id) ? set({ seams: v.seams.filter(m => m.seal_id !== id) })
     : setSeals(v.seal_ids.includes(id) ? v.seal_ids : [...v.seal_ids, id], { seams: [...v.seams, { seal_id: id, y_mm: [105, 140, 70].find(y => v.seams.every(m => Math.abs(m.y_mm - y) >= 30)) ?? 175 }] });
   const [pages, setPages] = useState(0);
+  const [noE, setNoE] = useState(""); // 這個檔不能電子用印的原因
+  // 電子用印：管理員開放的公司與合約類型才能選
+  const eOff = !estamp?.enabled ? "還沒開放" : !estamp.kinds.includes(v.kind) ? `${v.kind}合約不能用` : v.company_ids.some(id => !estamp.company_ids.includes(id)) ? "有公司還沒開放" : "";
   const old = useContractFile(supa, c);
   const [fresh, setFresh] = useState(null);
   const buf = fresh || (v.file_sha256 && v.file_sha256 === c?.file_sha256 ? old.buf : null);
@@ -113,7 +116,8 @@ function Form({ supa, sealName, c, companies, seals, departments, myDept, onSave
     setReading(true);
     try {
       const b = pdf ? await fs[0].arrayBuffer() : await imagesToPdf(fs);
-      const { sha256 } = await uploadPdf(supa, b);
+      const { sha256, estamp: why } = await uploadPdf(supa, b);
+      setNoE(why || "");
       // 換成不同的檔，舊的框位就不能沿用
       setV(x => ({ ...x, file_name: pdf ? fs[0].name : fs[0].name.replace(/\.[^.]+$/, "") + ".pdf", file_sha256: sha256, marks: x.file_sha256 === sha256 ? x.marks : [] }));
       setPages(0); setFresh(b);
@@ -126,7 +130,7 @@ function Form({ supa, sealName, c, companies, seals, departments, myDept, onSave
   const overlap = v.seams.some((a, i) => v.seams.some((b, j) => i < j && Math.abs(a.y_mm - b.y_mm) < [a, b].reduce((n, m) => n + Number(seals.find(x => x.id === m.seal_id)?.height_mm || 0), 0) / 2));
   const lack = [[v.title.trim(), "合約名稱"], [v.dept_id, "部門"], [String(v.counterparty || "").trim(), "對象"], [v.starts_on && v.ends_on, "期間"], [String(v.summary || "").trim(), "摘要"],
     [v.company_ids.length && v.company_ids.every(id => seals.some(x => x.company_id === id && v.seal_ids.includes(x.id))), "公司與印章"],
-    [v.file_sha256, "合約檔"], [!v.file_sha256 || !marked.length, `用印位置（${marked.join("、")}）`], [!v.seams.length || pages !== 1, "合約只有一頁，請取消騎縫章"], [!overlap, "騎縫章重疊，請上下錯開"], [v.is_final, "確認最終版本"]].filter(([ok]) => !ok).map(([, n]) => n);
+    [v.file_sha256, "合約檔"], [!v.file_sha256 || !marked.length, `用印位置（${marked.join("、")}）`], [!v.seams.length || pages !== 1, "合約只有一頁，請取消騎縫章"], [!overlap, "騎縫章重疊，請上下錯開"], [v.seal_mode !== "電子" || !eOff, `改選紙本（電子${eOff}）`], [v.seal_mode !== "電子" || !noE, noE], [v.is_final, "確認最終版本"]].filter(([ok]) => !ok).map(([, n]) => n);
   const dates = v.starts_on && v.ends_on && v.starts_on > v.ends_on;
   return (
     <div className="cf">
@@ -159,7 +163,7 @@ function Form({ supa, sealName, c, companies, seals, departments, myDept, onSave
             {["非制式", "制式"].map(k => <label key={k} className="cf-opt"><input type="radio" name="cf-kind" checked={v.kind === k} onChange={() => set({ kind: k })} /><span>{k}</span></label>)}</div></div>
           <div className="w2"><b className="cf-l">蓋章方式</b><div className="cf-opts">
             <label className="cf-opt"><input type="radio" name="cf-mode" checked={v.seal_mode === "紙本"} onChange={() => set({ seal_mode: "紙本" })} /><span>紙本</span></label>
-            <label className="cf-opt"><input type="radio" name="cf-mode" disabled checked={v.seal_mode === "電子"} onChange={() => {}} /><span>電子（還沒開放）</span></label></div></div>
+            <label className="cf-opt"><input type="radio" name="cf-mode" disabled={!!eOff && v.seal_mode !== "電子"} checked={v.seal_mode === "電子"} onChange={() => set({ seal_mode: "電子" })} /><span>電子{eOff ? `（${eOff}）` : ""}</span></label></div></div>
           <label className="w1"><b>份數</b><input type="number" min="1" max="99" value={v.copies} onChange={e => set({ copies: e.target.value })} /></label>
         </div>
         <b className="cf-l">公司與印章</b>
@@ -231,6 +235,23 @@ function Sign({ c, busy, seen, onAct }) {
   );
 }
 
+// 電子用印：看過合約檔、重新輸入密碼才能按
+function Press({ stamps, sealName, busy, ready, onPress }) {
+  const [pw, setPw] = useState("");
+  const [seal, setSeal] = useState(stamps[0].seal_id);
+  return (
+    <form style={{ marginBottom: 12 }} onSubmit={async e => { e.preventDefault(); if (!ready || !pw || busy) return; const p = pw; setPw(""); await onPress(seal, p); }}>
+      <p style={{ ...S.hint, marginTop: 0 }}>按下去就會蓋上真正的印章，<b>不能取消</b>。請先看過下面的合約檔與用印位置，再輸入你的登入密碼。</p>
+      <div style={{ ...S.row, marginBottom: 10 }}>{stamps.map(x => <label key={x.seal_id} style={{ ...S.row, gap: 6, fontSize: 14, cursor: "pointer" }}><input type="radio" name="press-seal" checked={seal === x.seal_id} onChange={() => setSeal(x.seal_id)} />{sealName(x.seal_id)}</label>)}</div>
+      <div style={S.row}>
+        <input type="password" autoComplete="off" aria-label="登入密碼" placeholder="登入密碼" style={{ ...S.inp, width: 200 }} value={pw} onChange={e => setPw(e.target.value)} />
+        <button style={{ ...S.btn, background: "#B91C1C", opacity: ready && pw ? 1 : 0.4 }} disabled={busy || !ready || !pw}>用印：{sealName(seal)}</button>
+        {!ready && <span style={S.hint}>取得編號、合約檔打開後才能用印</span>}
+      </div>
+    </form>
+  );
+}
+
 export default function Contracts({ supa, currentUser }) {
   const [db, setDb] = useState(null);
   const [error, setError] = useState("");
@@ -246,6 +267,7 @@ export default function Contracts({ supa, currentUser }) {
       supa.from("departments").select("*").order("sort"), supa.rpc("contract_todo"), supa.rpc("contract_people"), supa.rpc("has_duty", { p_duty: "contract_admin" }),
       supa.from("user_departments").select("dept_id").eq("user_id", currentUser.id),
     ]);
+    const { data: estamp } = await supa.from("contract_estamp_settings").select("*").maybeSingle(); // 還沒執行電子用印的 SQL 時是空的＝沒開放
     const bad = res.find(r => r.error);
     if (bad) {
       setError(["42P01", "PGRST202", "PGRST205"].includes(bad.error.code) ? "資料庫還沒執行第 2A 期 SQL（20261201000000_contract_phase2a.sql），執行後重新整理即可。" : "讀取失敗：" + bad.error.message);
@@ -253,7 +275,7 @@ export default function Contracts({ supa, currentUser }) {
     }
     const [contracts, companies, seals, departments, todo, people, isAdm, mine] = res.map(r => r.data);
     setError("");
-    setDb({ contracts, companies, seals, departments, todo, people, isAdm: isAdm === true, myDept: mine[0]?.dept_id });
+    setDb({ estamp, contracts, companies, seals, departments, todo, people, isAdm: isAdm === true, myDept: mine[0]?.dept_id });
     return contracts;
   };
   useEffect(() => { load(); }, []);
@@ -264,6 +286,7 @@ export default function Contracts({ supa, currentUser }) {
   const file = useContractFile(supa, openC);
   const [seenSha, setSeenSha] = useState("");
   const [regError, setRegError] = useState("");
+  const [estamp, setEstamp] = useState(null);
   const openRev = db?.contracts.find(x => x.id === openId)?.rev;
   useEffect(() => {
     setSeenSha("");
@@ -278,6 +301,22 @@ export default function Contracts({ supa, currentUser }) {
     });
     return () => { live = false; };
   }, [openId, openRev]);
+  // 電子用印的進度；按過用印還沒套印好就每 5 秒看一次
+  const eWait = openC?.seal_mode === "電子" && openC.status === "待用印";
+  useEffect(() => {
+    setEstamp(null);
+    if (!openId || openC?.seal_mode !== "電子") return;
+    let live = true;
+    const look = async () => {
+      const { data } = await supa.from("contract_estamps").select("sha256,asked_at,done_at,error").eq("contract_id", openId).maybeSingle();
+      if (!live) return;
+      setEstamp(data || null);
+      if (eWait && data?.sha256) load();
+    };
+    look();
+    const t = eWait ? setInterval(look, 5000) : null;
+    return () => { live = false; clearInterval(t); };
+  }, [openId, openRev, eWait]);
   // 登記表同步卡住的原因（還沒執行登記表的 SQL 時查不到，當作沒有）
   useEffect(() => {
     setRegError("");
@@ -344,7 +383,7 @@ export default function Contracts({ supa, currentUser }) {
   const sealName = (id) => { const s = db.seals.find(x => x.id === id); return s ? `${company(s.company_id)} ${s.kind}` : ""; };
   const dept = (id) => { const d = db.departments.find(x => x.id === id); return d ? `${d.code} ${d.name}` : ""; };
 
-  if (view.name === "form") return <Form supa={supa} sealName={sealName} c={view.contract} companies={db.companies} seals={db.seals} departments={db.departments} myDept={db.myDept} busy={busy} onSave={save} onCancel={() => go(view.contract ? { name: "detail", id: view.contract.id } : { name: "list" })} />;
+  if (view.name === "form") return <Form supa={supa} sealName={sealName} c={view.contract} companies={db.companies} seals={db.seals} departments={db.departments} estamp={db.estamp} myDept={db.myDept} busy={busy} onSave={save} onCancel={() => go(view.contract ? { name: "detail", id: view.contract.id } : { name: "list" })} />;
 
   if (view.name === "detail") {
     const c = db.contracts.find(x => x.id === view.id);
@@ -359,18 +398,32 @@ export default function Contracts({ supa, currentUser }) {
     const stamped = steps.some(x => x.round === c.round && x.action === "用印");
     const canEdit = mine && ["草稿", "退回"].includes(c.status);
     const canVoid = (canEdit || (db.isAdm && ["簽核中", "律師審閱中", "退回", "待用印"].includes(c.status))) && !steps.some(x => x.action === "用印");
+    const openStamped = async () => {
+      const w = window.open("", "_blank");
+      setBusy(true);
+      try { const u = URL.createObjectURL(await fetchStamped(supa, c.id, estamp.sha256)); if (w) w.location = u; else Object.assign(document.createElement("a"), { href: u, download: `${c.contract_no}_電子用印.pdf` }).click(); setTimeout(() => URL.revokeObjectURL(u), 600000); }
+      catch (e) { w?.close(); alert("❌ " + e.message); } finally { setBusy(false); }
+    };
+    const press = async (seal, pw) => {
+      setBusy(true);
+      try { await pressSeal(supa, c, seal, pw); await load(); return true; }
+      catch (e) { alert("❌ " + e.message); await load(); return false; } finally { setBusy(false); }
+    };
     const doStamp = (s) => confirm(`確定已經在紙本上蓋好「${sealName(s)}」？這個動作不能取消。`) && call("contract_stamp", { ...args, p_seal: s });
     return (
       <div>
         <div style={{ ...S.row, marginBottom: 12 }}><button style={S.btn2} onClick={() => go({ name: "list" })}>← 列表</button><h2 style={{ ...S.h2, margin: 0 }}>{c.title}</h2><Badge c={c} /></div>
         {todo.some(x => x.task === "sign") && <Sign key={`${c.id}-${c.rev}`} c={c} busy={busy} seen={!!file.buf && seenSha === c.file_sha256} onAct={(a, k, m) => call("contract_act", { ...args, p_action: a, p_checks: k, p_comment: m })} />}
         {stamps.length > 0 && <div style={{ ...S.card, border: "2px solid #B45309" }}>
-          <h3 style={S.h3}>輪到你用印（紙本）</h3>
+          <h3 style={S.h3}>輪到你用印（{c.seal_mode}）</h3>
           {!c.contract_no && <p style={S.hint}>還沒取得合約編號，取號後才能用印。</p>}
-          {stamps.some(x => c.seams?.some(m => m.seal_id === x.seal_id)) && <p style={{ ...S.hint, color: "#B45309", fontWeight: 600 }}>這份要蓋騎縫章：把每一份合約攤開，用大章蓋在右緣，每一頁都要蓋到。高度看下面合約檔右邊的虛線。</p>}
-          <div style={{ ...S.row, marginBottom: 12 }}>{stamps.map(x => <button key={x.seal_id} style={{ ...S.btn, opacity: c.contract_no ? 1 : 0.4 }} disabled={busy || !c.contract_no} onClick={() => doStamp(x.seal_id)}>已蓋好 {sealName(x.seal_id)}</button>)}</div>
+          {c.seal_mode === "紙本" && stamps.some(x => c.seams?.some(m => m.seal_id === x.seal_id)) && <p style={{ ...S.hint, color: "#B45309", fontWeight: 600 }}>這份要蓋騎縫章：把每一份合約攤開，用大章蓋在右緣，每一頁都要蓋到。高度看下面合約檔右邊的虛線。</p>}
+          {c.seal_mode === "電子" ? <Press key={c.rev} stamps={stamps} sealName={sealName} busy={busy} ready={!!c.contract_no && !!file.buf && seenSha === c.file_sha256} onPress={press} /> :
+          <div style={{ ...S.row, marginBottom: 12 }}>{stamps.map(x => <button key={x.seal_id} style={{ ...S.btn, opacity: c.contract_no ? 1 : 0.4 }} disabled={busy || !c.contract_no} onClick={() => doStamp(x.seal_id)}>已蓋好 {sealName(x.seal_id)}</button>)}</div>}
           {!stamped && <div style={S.row}><input aria-label="退回原因" placeholder="退回原因" style={{ ...S.inp, width: 260 }} value={text} onChange={e => setText(e.target.value)} /><button style={{ ...S.btn2, color: "#C33", opacity: text.trim() ? 1 : 0.4 }} disabled={busy || !text.trim()} onClick={() => call("contract_act", { ...args, p_action: "退回", p_checks: {}, p_comment: text })}>退回</button></div>}
         </div>}
+        {eWait && estamp && !estamp.sha256 && <div style={{ ...S.card, color: estamp.error ? "#C33" : "#1D4ED8" }} aria-live="polite">{estamp.error ? `套印還沒成功，系統會一直重試：${estamp.error}` : "每顆章都按過了，正在套印⋯"}</div>}
+        {estamp?.sha256 && <div style={{ ...S.card, border: "2px solid #15803D" }}><h3 style={S.h3}>電子用印完成</h3><p style={{ ...S.hint, marginTop: 0 }}>這份已鎖定。最後一頁是查驗頁，對方掃碼可以核對檔案有沒有被改過；用印單是內部資料，不會附在裡面。</p><button style={S.btn} disabled={busy} onClick={openStamped}>下載用印完成的合約</button></div>}
         {(mine || db.isAdm) && c.status === "待廠商用印" && <div style={S.card}><h3 style={S.h3}>等廠商用印</h3><button style={S.btn} disabled={busy} onClick={() => confirm("確定廠商已經用印，合約已經回來？") && call("contract_finish", { ...args, p_action: "廠商已用印", p_text: null })}>廠商已用印</button></div>}
         {todo.some(x => x.task === "archive") && <div style={S.card}><h3 style={S.h3}>歸檔</h3><div style={S.row}><input aria-label="歸檔位置" placeholder="歸檔位置" style={{ ...S.inp, width: 260 }} value={text} onChange={e => setText(e.target.value)} /><button style={{ ...S.btn, opacity: text.trim() ? 1 : 0.4 }} disabled={busy || !text.trim()} onClick={() => call("contract_finish", { ...args, p_action: "歸檔", p_text: text })}>歸檔</button></div></div>}
         {mine && c.status === "已歸檔" && <div style={S.card}><button style={S.btn} disabled={busy} onClick={() => call("contract_finish", { ...args, p_action: "簽收", p_text: null })}>簽收</button></div>}

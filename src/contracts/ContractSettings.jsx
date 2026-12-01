@@ -55,6 +55,36 @@ const Table = ({ heads, children }) => (
   <div style={S.wrap}><table style={S.table}><thead><tr>{heads.map((h, i) => <th key={i} style={S.th}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>
 );
 
+// 電子用印開關
+function Estamp({ row, companies, busy, solo, onSave }) {
+  const [v, setV] = useState(row);
+  const saved = JSON.stringify(row);
+  useEffect(() => setV(JSON.parse(saved)), [saved]);
+  const tog = (k, x) => setV({ ...v, [k]: v[k].includes(x) ? v[k].filter(y => y !== x) : [...v[k], x] });
+  const box = (label, on, f) => <label key={label} style={{ ...S.row, gap: 6, fontSize: 13, cursor: "pointer" }}><input type="checkbox" checked={on} onChange={f} />{label}</label>;
+  const dirty = ["two_people"].some(k => v[k] !== row[k]) || ["company_ids", "kinds"].some(k => [...v[k]].sort().join() !== [...row[k]].sort().join());
+  const body = { two_people: v.two_people, company_ids: v.company_ids, kinds: v.kinds };
+  return (
+    <div style={{ ...S.card, border: `2px solid ${row.enabled ? "#15803D" : "#ddd"}` }}>
+      <h3 style={S.h3}>電子用印：{row.enabled ? "開放中" : "關閉"}</h3>
+      <p style={S.hint}>關閉後馬上不能再選電子、也不能再用印；已經蓋好的不受影響。</p>
+      <div style={{ display: "grid", gap: 10, marginBottom: 12 }}>
+        <div style={S.row}><b style={{ fontSize: 13 }}>公司</b>{companies.map(c => box(c.short_name, v.company_ids.includes(c.id), () => tog("company_ids", c.id)))}</div>
+        <div style={S.row}><b style={{ fontSize: 13 }}>合約類型</b>{["制式", "非制式"].map(k => box(k, v.kinds.includes(k), () => tog("kinds", k)))}</div>
+        {box("申請人和核准過的人不能用印（核准與用印分兩個人）", v.two_people, () => setV({ ...v, two_people: !v.two_people }))}
+      </div>
+      {v.two_people && solo && <p style={{ ...S.hint, color: "#B45309" }}>現在印章保管人同時是管理部或董事長關的唯一簽核人，這樣會蓋不了章。請先在下面把印章保管人換成另一個人。</p>}
+      {!v.two_people && <p style={{ ...S.hint, color: "#C33" }}>沒有勾：同一個人可以從核准一路做到蓋章。</p>}
+      <div style={S.row}>
+        {dirty && <button style={S.btn} disabled={busy} onClick={() => onSave(body)}>儲存</button>}
+        {row.enabled ? <button style={S.del} disabled={busy} onClick={() => onSave({ enabled: false })}>立刻關閉</button>
+          : <button style={{ ...S.btn, opacity: dirty || !row.company_ids.length || !row.kinds.length ? 0.35 : 1 }} disabled={busy || dirty || !row.company_ids.length || !row.kinds.length} onClick={() => confirm("開放電子用印？\n之後保管人按下用印，系統就會蓋上真正的印章。") && onSave({ enabled: true })}>開放電子用印</button>}
+        {!row.enabled && <span style={{ fontSize: 12, color: "#777" }}>先選公司與類型並儲存，才能開放</span>}
+      </div>
+    </div>
+  );
+}
+
 export default function ContractSettings({ supa, users }) {
   const [db, setDb] = useState(null);
   const [error, setError] = useState("");
@@ -70,7 +100,8 @@ export default function ContractSettings({ supa, users }) {
       return;
     }
     setError("");
-    setDb(Object.fromEntries(TABLES.map((t, i) => [t, res[i].data])));
+    const { data: estamp } = await supa.from("contract_estamp_settings").select("*").maybeSingle(); // 還沒執行電子用印的 SQL 就沒有這張卡
+    setDb({ ...Object.fromEntries(TABLES.map((t, i) => [t, res[i].data])), estamp });
   };
   useEffect(() => { load(); }, []);
 
@@ -145,6 +176,9 @@ export default function ContractSettings({ supa, users }) {
         <h3 style={S.h3}>{missing.length ? `上線前還缺 ${missing.length} 項` : "✅ 必要設定都齊了"}</h3>
         {missing.length > 0 && <div style={{ fontSize: 13, color: "#92400E", lineHeight: 1.8 }}>{missing.join("、")}</div>}
       </div>
+
+      {db.estamp && <Estamp row={db.estamp} companies={db.companies.filter(c => c.seal_enabled)} busy={busy} onSave={p => run(supa.from("contract_estamp_settings").update(p).eq("id", 1))}
+        solo={db.seals.filter(s => s.active).every(s => { const k = db.user_duties.find(d => d.seal_id === s.id); return k && ["contract_admin", "chairman"].some(x => db.user_duties.filter(d => d.duty === x).every(d => d.user_id === k.user_id)); })} />}
 
       <div style={S.card}>
         <h3 style={S.h3}>公司</h3>
