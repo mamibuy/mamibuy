@@ -229,8 +229,8 @@ export default function ContractSettings({ supa, users }) {
       </div>
 
       <div style={S.card}>
-        <h3 style={S.h3}>每個人的部門</h3>
-        <p style={S.hint}>決定申請合約時用哪個編號開頭、送給哪位部門主管。選了就直接儲存。</p>
+        <h3 style={S.h3}>每個人的預設部門</h3>
+        <p style={S.hint}>申請合約時預設帶入的部門，申請人可以改選別的；部門決定編號開頭和送給哪位主管。選了就直接儲存。</p>
         <Table heads={["姓名", "公司", "部門"]}>
           {active.map(u => (
             <tr key={u.id}><td style={{ ...S.td, fontWeight: 600 }}>{u.name}</td><td style={S.td}>{u.company}</td>
