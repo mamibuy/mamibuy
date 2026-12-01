@@ -181,6 +181,47 @@ check("admin 不能拿掉自己的 admin", selfDemote.status === 400);
 const badRedirect = await fn(A.token, { action: "send_reset", id: newId, redirectTo: "https://evil.example.com/" });
 check("寄信的 redirectTo 只接受白名單（不合法就用預設）", badRedirect.status === 200);
 
+// ── 帳號管理的操作人（2026-12-01）──
+const log = async (id) => (await A.c.from("audit_log").select("*").eq("table_name", "users").eq("row_id", String(id)).order("id")).data || [];
+let L = await log(newId);
+check("新增帳號有操作人", L.find((x) => x.action === "INSERT")?.actor_name === "測試管理員", JSON.stringify(L[0]));
+check("停用與啟用有操作人", L.filter((x) => x.action === "UPDATE").length >= 2 && L.every((x) => x.actor_name === "測試管理員"));
+check("改密碼有紀錄、不含密碼", L.some((x) => x.action === "EVENT" && x.changes.event === "設定密碼") && !JSON.stringify(L).includes("Changed-Pass-9"));
+check("寄邀請信有操作人", (await log(shortId)).some((x) => x.changes.event === "寄邀請信" && x.actor_name === "測試管理員"));
+check("寄重設信有操作人", (await log(newId)).some((x) => x.changes.event === "寄重設信"));
+const S1 = await login("new.person@test.local", "Changed-Pass-9");
+const moved = await fn(A.token, { action: "update", id: newId, name: "接手同事", email: "taker@test.local" });
+check("換 Email 成功並提醒要設密碼", moved.status === 200 && moved.body.needPassword === true && moved.body.user?.email === "taker@test.local", moved.body.error);
+check("換 Email 後舊密碼配新 Email 不能登入", !!(await login("taker@test.local", "Changed-Pass-9")).error);
+check("換 Email 後舊裝置不能續期", !!(await S1.c.auth.refreshSession()).error);
+L = await log(newId);
+check("換 Email 有操作人與前後值", L.some((x) => x.changes.email?.[1] === "taker@test.local" && x.actor_name === "測試管理員") && L.some((x) => x.changes.event === "換Email後登出"));
+await fn(A.token, { action: "set_password", id: newId, password: "Taker-Pass-99" });
+const S2 = await login("taker@test.local", "Taker-Pass-99"); check("設新密碼後可登入", !S2.error);
+await fn(A.token, { action: "set_password", id: newId, password: "Taker-Pass-100" });
+check("管理員改密碼後舊裝置不能續期", !!(await S2.c.auth.refreshSession()).error);
+const same = await fn(A.token, { action: "update", id: newId, email: "Taker@test.local", role: "clerk" });
+check("Email 只有大小寫不同不算更換", same.status === 200 && same.body.needPassword === false && !(await login("taker@test.local", "Taker-Pass-100")).error);
+const selfMail = await fn(A.token, { action: "update", id: adminId, email: "admin2@test.local" });
+check("改自己的 Email 不會把自己鎖在外面", selfMail.status === 200 && selfMail.body.needPassword === false && !(await login("admin2@test.local", "LocalTest-Admin1")).error);
+await fn(A.token, { action: "update", id: adminId, email: "admin@test.local" });
+const dup = await fn(A.token, { action: "create", name: "重複", email: "taker@test.local", role: "admin", password: "Dup-Pass-123" });
+check("Email 重複不能新增", dup.status === 400);
+const adminAuth = aList.body.users.find((u) => u.id === adminId).auth_id; // 拿得到真的管理員 id 也不行
+for (const [n, c] of [["管理員", A.c], ["財務", F.c], ["未登入", createClient(URL, ANON, { auth: { persistSession: false } })]]) {
+  check(`${n}不能直接呼叫 admin_user_write`, !!(await c.rpc("admin_user_write", { p_actor: adminAuth, p_id: newId, p: { role: "admin" } })).error?.message?.includes("permission denied"));
+  check(`${n}不能直接呼叫 admin_user_event`, !!(await c.rpc("admin_user_event", { p_actor: adminAuth, p_id: newId, p_event: "設定密碼", p_signout: true })).error?.message?.includes("permission denied"));
+}
+// 登出要靠我們自己刪 session：不經改密碼，直接測函式
+const SRV = createClient(URL, process.env.LOCAL_SERVICE_KEY || "x", { auth: { persistSession: false } });
+const S3 = await login("taker@test.local", "Taker-Pass-100");
+check("不登出的動作不會影響裝置", !(await SRV.rpc("admin_user_event", { p_actor: adminAuth, p_id: newId, p_event: "寄重設信", p_signout: false })).error && !(await S3.c.auth.refreshSession()).error);
+check("登出動作真的刪掉 session", !(await SRV.rpc("admin_user_event", { p_actor: adminAuth, p_id: newId, p_event: "換Email後登出", p_signout: true })).error && !!(await S3.c.auth.refreshSession()).error);
+check("只登出那個人", !(await F.c.auth.refreshSession()).error);
+check("操作人不是管理員會被擋", !!(await SRV.rpc("admin_user_write", { p_actor: moved.body.user.auth_id, p_id: newId, p: { role: "admin" } })).error);
+check("不認得的欄位會被擋", !!(await SRV.rpc("admin_user_write", { p_actor: adminAuth, p_id: newId, p: { id: 1 } })).error);
+check("角色沒有被偷改", (await fn(A.token, { action: "list" })).body.users.find((u) => u.id === newId)?.role === "clerk");
+
 const selfPw = await P.c.auth.updateUser({ password: "Applicant-New-1" });
 check("使用者可自己改密碼", !selfPw.error);
 

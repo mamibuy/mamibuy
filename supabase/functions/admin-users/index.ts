@@ -80,6 +80,18 @@ Deno.serve(async (req) => {
     const { data: me } = await admin.from("users").select("id,role,active").eq("auth_id", who.user.id).maybeSingle();
     if (!me || !me.active || me.role !== "admin") throw new HttpError(403, "只有管理員可以管理帳號");
 
+    // 寫入一律經過資料庫函式，異動紀錄才知道是誰做的
+    const actor = who.user.id;
+    const write = async (id: unknown, patch: Record<string, unknown>) => {
+      const { data, error } = await admin.rpc("admin_user_write", { p_actor: actor, p_id: id, p: patch });
+      if (error) throw new HttpError(400, error.message);
+      return data;
+    };
+    const event = async (id: unknown, name: string, signout: boolean) => {
+      const { error } = await admin.rpc("admin_user_event", { p_actor: actor, p_id: id, p_event: name, p_signout: signout });
+      if (error) throw new HttpError(500, "動作已完成，但紀錄或登出舊裝置失敗，請重試：" + error.message);
+    };
+
     const body = await req.json().catch(() => ({}));
     const action = body.action;
 
@@ -106,11 +118,12 @@ Deno.serve(async (req) => {
       } else {
         authId = await invite(admin, email, safeRedirect(body.redirectTo));
       }
-      const { data: row, error } = await admin.from("users")
-        .insert({ name, email, role, company, active, auth_id: authId }).select(USER_COLS).single();
-      if (error) {
+      let row;
+      try {
+        row = await write(null, { name, email, role, company, active, auth_id: authId });
+      } catch (e) {
         await admin.auth.admin.deleteUser(authId); // 回滾，避免留下孤兒登入帳號
-        throw new HttpError(400, "寫入帳號資料失敗：" + error.message);
+        throw new HttpError(400, "寫入帳號資料失敗：" + (e as Error).message);
       }
       if (!active) await admin.auth.admin.updateUserById(authId, { ban_duration: "876000h" });
       return new Response(JSON.stringify({ user: row }), { headers });
@@ -132,11 +145,16 @@ Deno.serve(async (req) => {
         if (row.id === me.id && body.active === false) throw new HttpError(400, "不能停用自己");
         patch.active = !!body.active;
       }
+      // 換 Email 多半是換人：舊密碼一起作廢、登出舊裝置，避免前一個人還進得來（自己改自己的不動）
+      let emailChanged = false;
       if (body.email !== undefined) {
         const email = normEmail(body.email);
         if (email !== (row.email ?? "").toLowerCase()) {
           if (row.auth_id) {
-            const { error } = await admin.auth.admin.updateUserById(row.auth_id, { email, email_confirm: true });
+            emailChanged = row.id !== me.id;
+            const { error } = await admin.auth.admin.updateUserById(row.auth_id, {
+              email, email_confirm: true, ...(emailChanged ? { password: crypto.randomUUID() + crypto.randomUUID() } : {}),
+            });
             if (error) throw new HttpError(400, "更新登入 Email 失敗：" + error.message);
           }
           patch.email = email;
@@ -148,9 +166,9 @@ Deno.serve(async (req) => {
         });
         if (error) throw new HttpError(400, "更新登入狀態失敗：" + error.message);
       }
-      const { data, error } = await admin.from("users").update(patch).eq("id", row.id).select(USER_COLS).single();
-      if (error) throw new HttpError(400, error.message);
-      return new Response(JSON.stringify({ user: data }), { headers });
+      const user = await write(row.id, patch);
+      if (emailChanged) await event(row.id, "換Email後登出", true);
+      return new Response(JSON.stringify({ user, needPassword: emailChanged }), { headers });
     }
 
     if (action === "set_password") {
@@ -159,15 +177,15 @@ Deno.serve(async (req) => {
       if (row.auth_id) {
         const { error } = await admin.auth.admin.updateUserById(row.auth_id, { password });
         if (error) throw new HttpError(400, "設定密碼失敗：" + error.message);
+        await event(row.id, "設定密碼", row.id !== me.id);
         return new Response(JSON.stringify({ user: row }), { headers });
       }
       // 尚未連結登入 → 建立一個並連結
       const email = normEmail(row.email);
       const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
       if (error) throw new HttpError(400, "建立登入帳號失敗：" + error.message);
-      const { data: upd, error: e2 } = await admin.from("users").update({ auth_id: data.user!.id })
-        .eq("id", row.id).select(USER_COLS).single();
-      if (e2) throw new HttpError(400, e2.message);
+      const upd = await write(row.id, { auth_id: data.user!.id });
+      await event(row.id, "設定密碼", false);
       return new Response(JSON.stringify({ user: upd }), { headers });
     }
 
@@ -176,13 +194,13 @@ Deno.serve(async (req) => {
       const redirectTo = safeRedirect(body.redirectTo);
       if (!row.auth_id) {
         const authId = await invite(admin, normEmail(row.email), redirectTo);
-        const { data: upd, error } = await admin.from("users").update({ auth_id: authId })
-          .eq("id", row.id).select(USER_COLS).single();
-        if (error) throw new HttpError(400, error.message);
+        const upd = await write(row.id, { auth_id: authId });
+        await event(row.id, "寄邀請信", false);
         return new Response(JSON.stringify({ user: upd, sent: "invite" }), { headers });
       }
       const { error } = await admin.auth.resetPasswordForEmail(normEmail(row.email), { redirectTo });
       if (error) throw new HttpError(400, "寄送重設信失敗：" + error.message);
+      await event(row.id, "寄重設信", false);
       return new Response(JSON.stringify({ user: row, sent: "reset" }), { headers });
     }
 
