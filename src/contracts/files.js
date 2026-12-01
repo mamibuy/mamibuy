@@ -1,10 +1,10 @@
 // 和 mini 檔案服務溝通、開 PDF。網址沒設＝服務還沒接上
 export const FILES_URL = (import.meta.env.VITE_CONTRACT_FILES_URL || "").replace(/\/$/, "");
 const sha256 = async (buf) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map(b => b.toString(16).padStart(2, "0")).join("");
-const ask = async (supa, path, opt = {}) => {
+const ask = async (supa, path, opt = {}, own = null) => {
   if (!FILES_URL) throw new Error("檔案服務還沒接上");
   const { data } = await supa.auth.getSession();
-  const token = data?.session?.access_token;
+  const token = own || data?.session?.access_token;
   if (!token) throw new Error("請重新登入");
   let r;
   try { r = await fetch(FILES_URL + path, { ...opt, headers: { Authorization: `Bearer ${token}` } }); }
@@ -14,6 +14,24 @@ const ask = async (supa, path, opt = {}) => {
 };
 export const uploadPdf = async (supa, buf) => (await ask(supa, "/files", { method: "POST", body: new Blob([buf]) })).json();
 export const fetchSlip = async (supa, id) => (await ask(supa, `/contracts/${id}/slip`)).blob();
+// 用印完成的檔：指紋不合就不給
+export const fetchStamped = async (supa, id, sha) => {
+  const buf = await (await ask(supa, `/contracts/${id}/stamped`)).arrayBuffer();
+  if (await sha256(buf) !== sha) throw new Error("下載到的檔案和登記的不一致，請重新整理");
+  return new Blob([buf], { type: "application/pdf" });
+};
+// 電子用印：用密碼換一張新的登入憑證（密碼只送 Supabase，不經過 mini），用完立刻登出那一張，不影響現在的登入
+export const pressSeal = async (supa, c, seal_id, password) => {
+  const email = (await supa.auth.getSession()).data?.session?.user?.email;
+  if (!email) throw new Error("請重新登入");
+  const api = (path, token, body) => fetch(supa.supabaseUrl + path, { method: "POST", headers: { apikey: supa.supabaseKey, "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+  let r;
+  try { r = await api("/auth/v1/token?grant_type=password", null, { email, password }); } catch { throw new Error("連不到登入系統，請稍後再試"); }
+  const t = (await r.json().catch(() => null))?.access_token;
+  if (!r.ok || !t) throw new Error(r.status === 429 ? "嘗試太多次，請稍後再試" : "密碼不對");
+  try { return await (await ask(supa, `/contracts/${c.id}/stamp`, { method: "POST", body: JSON.stringify({ rev: c.rev, seal_id }) }, t)).json(); }
+  finally { api("/auth/v1/logout?scope=local", t, {}).catch(() => {}); }
+};
 // 下載後在瀏覽器再算一次指紋，和合約上登記的不同就不給看
 export const fetchContract = async (supa, c, signal) => {
   const buf = await (await ask(supa, `/contracts/${c.id}/file`, { signal })).arrayBuffer();
