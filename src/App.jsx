@@ -98,6 +98,7 @@ const THEMES = {
 // ─── Supabase 設定 ────────────────────────────────────────────────────────────
 // anon key 是公開金鑰，可以放前端；真正的權限由資料庫 RLS 依登入者身分把關。
 // 本機測試可用 .env.local 的 VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY 覆寫。
+const LABOR_URL = "https://mamibuy.new-chimei.com/admin"; // 勞報系統
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "https://kyzyozfdjqlhpcxtzzfp.supabase.co";
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt5enlvemZkanFsaHBjeHR6emZwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3NjU5OTAsImV4cCI6MjA5MDM0MTk5MH0.CEiFol3JeQLJekoKOceJhJYbUlGsGuc0UDpOG78Ru3Y";
 // 信件連結（重設密碼／邀請）進來時網址帶 type=recovery|invite；要在 supabase-js 清掉網址前先記下
@@ -3115,8 +3116,6 @@ export default function App() {
                 {t.icon} {t.label}
               </button>
             ))}
-            <a href="https://mamibuy.new-chimei.com/admin" target="_blank" rel="noopener" title="開啟勞報系統（用同一組帳密登入）"
-              style={{padding:"3px 10px",borderRadius:20,fontSize:12,fontWeight:600,background:"#ffffff33",color:"#fff",textDecoration:"none",whiteSpace:"nowrap"}}>📝 勞報</a>
           </div>
         </div>
         <div style={{display:"flex",alignItems:"center",gap:8}}>
@@ -3137,6 +3136,13 @@ export default function App() {
               <span>{item.icon}</span>{item.label}
             </button>
           ))}
+          {/* 另一個系統，開新分頁；用同一組帳密登入 */}
+          <div style={{borderTop:"1px solid #F5F5F5",marginTop:8,paddingTop:8}}>
+            <a href={LABOR_URL} target="_blank" rel="noopener" title="在新分頁開啟勞報系統（用同一組帳密登入）"
+              style={{display:"flex",alignItems:"center",gap:10,padding:"12px 20px",color:"#666",fontSize:14,textDecoration:"none",borderLeft:"3px solid transparent"}}>
+              <span>📝</span>勞報<span style={{marginLeft:"auto",fontSize:12,color:"#aaa"}}>開新分頁</span>
+            </a>
+          </div>
         </div>
         <div className="content-area" style={{flex:1,padding:24,overflowY:"auto"}}>
           {theme==="hsinchu"?(
@@ -3163,6 +3169,7 @@ export default function App() {
               {t.icon} {t.label}
             </button>
           ))}
+          <a href={LABOR_URL} target="_blank" rel="noopener" style={{flex:1,padding:"6px 4px",fontSize:11,fontWeight:600,textAlign:"center",color:"#aaa",textDecoration:"none",borderBottom:"2px solid transparent"}}>📝 勞報</a>
         </div>
         <div style={{display:"flex",justifyContent:"space-around",alignItems:"center",padding:"6px 0"}}>
           {navItems.map(item=>(
