@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { FILES_URL, fetchContract, fetchSlip, fetchStamped, pressSeal, imagesToPdf, uploadPdf } from "./files.js";
 const PdfMarks = lazy(() => import("./PdfMarks.jsx"));
+import SlipView from "./SlipView.jsx";
 
 // 合約用印（第 2A 期）：申請、簽核、紙本用印、廠商用印、歸檔、簽收。
 // 規則都在資料庫函式 contract_*，這頁只負責顯示與呼叫；每次都帶 rev，別人先改過就會被擋。
@@ -339,14 +340,11 @@ export default function Contracts({ supa, currentUser }) {
     }, 10000);
     return () => clearInterval(t);
   }, [openId, waiting]);
+  const [slip, setSlip] = useState(null);
   const openSlip = async (c) => {
-    const w = window.open("", "_blank"); // 先開分頁，等下載完才開會被瀏覽器擋
     setBusy(true);
-    try {
-      const u = URL.createObjectURL(await fetchSlip(supa, c.id));
-      if (w) w.location = u; else Object.assign(document.createElement("a"), { href: u, download: `合約用印單_${c.contract_no || c.id}.pdf` }).click();
-      setTimeout(() => URL.revokeObjectURL(u), 600000);
-    } catch (e) { w?.close(); alert("❌ " + e.message); } finally { setBusy(false); }
+    try { setSlip({ blob: await fetchSlip(supa, c.id), name: `合約用印單_${c.contract_no || c.id}.pdf` }); }
+    catch (e) { alert("❌ " + e.message); } finally { setBusy(false); }
   };
   const go = (v) => { setText(""); setView(v); };
 
@@ -433,6 +431,7 @@ export default function Contracts({ supa, currentUser }) {
           </dl>
           {regError && <p style={{ color: "#C33", fontSize: 14, margin: "12px 0 0" }}>登記表：{regError}</p>}
           {c.status !== "草稿" && FILES_URL && <div style={{ marginTop: 16 }}><button style={S.btn2} disabled={busy} onClick={() => openSlip(c)}>用印單 PDF</button></div>}
+          {slip && <SlipView {...slip} onClose={() => setSlip(null)} />}
           {(canEdit || canVoid) && <div style={{ ...S.row, marginTop: 16 }}>
             {canEdit && <button style={S.btn} disabled={busy} onClick={() => go({ name: "form", contract: c })}>修改／送出</button>}
             <button style={{ ...S.btn2, color: "#C33" }} disabled={busy} hidden={!canVoid} onClick={() => { const t = prompt("作廢原因"); if (t?.trim()) call("contract_finish", { ...args, p_action: "作廢", p_text: t }); }}>作廢</button>
