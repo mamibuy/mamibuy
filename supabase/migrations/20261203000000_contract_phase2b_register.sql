@@ -2,7 +2,8 @@
 -- 一句話：號碼由資料庫產生並先保留，mini 寫進登記表、讀回確認後才正式給號；之後內容有變再回填同一列。可以重複執行。
 -- 前置：20261202000000_contract_phase2b.sql
 --
--- 機器人不能自己編號碼，只能回報「登記表上看到的最大號」，由 contract_bot_reserve 取兩邊較大者加一。
+-- 合約編號由 contract_bot_reserve 取「登記表最大號」和「資料庫最大號」較大者加一；
+-- 歸檔流水號用登記表上預先編好的，機器人照順序送候選，資料庫取第一個還沒被用掉的。
 -- 作廢的合約保留號碼，不會再給別人。
 
 begin;
@@ -50,6 +51,8 @@ language sql stable security definer set search_path = public as $$
     'status', c.status,
     'stamped_on', case when c.status in ('待廠商用印','待歸檔','已歸檔','已簽收') then
         coalesce(to_char((select max(s.at) from public.contract_steps s where s.contract_id = c.id and s.action = '用印') at time zone 'Asia/Taipei', 'YYYY/MM/DD'), '') else '' end,
+    'sent_on', case when c.status in ('待用印','待廠商用印','待歸檔','已歸檔','已簽收') then
+        coalesce(to_char((select max(s.at) from public.contract_steps s where s.contract_id = c.id and s.action = '核准') at time zone 'Asia/Taipei', 'YYYY/MM/DD'), '') else '' end,
     'returned_on', coalesce(to_char((select max(s.at) from public.contract_steps s where s.contract_id = c.id and s.action = '廠商已用印') at time zone 'Asia/Taipei', 'YYYY/MM/DD'), ''),
     'archived_on', coalesce(to_char((select max(s.at) from public.contract_steps s where s.contract_id = c.id and s.action = '歸檔') at time zone 'Asia/Taipei', 'YYYY/MM/DD'), ''),
     'location', coalesce(c.location, ''))
@@ -70,9 +73,9 @@ begin
      order by c.id limit 100) q), '[]');
 end $$;
 -- 保留號碼。p_again＝登記表上剛好被人工用掉，換下一號（只有還沒正式給號時可以）
-create or replace function public.contract_bot_reserve(p_id bigint, p_seen_seq int, p_seen_archive bigint, p_width int, p_data jsonb, p_again text default null)
+create or replace function public.contract_bot_reserve(p_id bigint, p_seen_seq int, p_archives text[], p_data jsonb, p_again text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare c public.contracts; r public.contract_register; pre text; n int; a bigint;
+declare c public.contracts; r public.contract_register; pre text; n int; a text;
 begin
   if not public.contract_is_bot() then raise exception '沒有權限'; end if;
   perform pg_advisory_xact_lock(20261203);
@@ -82,16 +85,17 @@ begin
   if r.contract_id is not null and (r.done or p_again is distinct from r.contract_no) then
     return jsonb_build_object('no', r.contract_no, 'archive', r.archive_no, 'data', r.data);
   end if;
-  if coalesce(p_seen_seq, -1) not between 0 and 999 or coalesce(p_seen_archive, -1) not between 0 and 9999999 or coalesce(p_width, 0) not between 1 and 8
-     or jsonb_typeof(p_data) is distinct from 'object' then raise exception '登記表上的號碼不合理'; end if;
+  if coalesce(p_seen_seq, -1) not between 0 and 999 or coalesce(cardinality(p_archives), 0) not between 1 and 50
+     or exists (select 1 from unnest(p_archives) x where coalesce(x, '') !~ '^[0-9]{1,8}$') or jsonb_typeof(p_data) is distinct from 'object' then raise exception '登記表上的號碼不合理'; end if;
   select d.code || to_char(public.contract_submit_date(p_id), 'YYMMDD') into pre from public.departments d where d.id = c.dept_id;
   select greatest(p_seen_seq, coalesce(max(right(x, 3)::int), 0)) + 1 into n from (
     select contract_no x from public.contracts union all select contract_no from public.contract_register) q where x ~ ('^' || pre || '[0-9]{3}$');
   if n > 999 then raise exception '當天的號碼用完了'; end if;
-  -- 自己手上這號也算進最大號，換號時一定往後跳
-  select greatest(p_seen_archive, coalesce(max(archive_n), 0)) + 1 into a from public.contract_register where dept_id = c.dept_id;
+  select x into a from unnest(p_archives) with ordinality u(x, i)
+   where not exists (select 1 from public.contract_register t where t.dept_id = c.dept_id and t.archive_n = u.x::bigint and t.contract_id <> p_id) order by u.i limit 1;
+  if a is null then raise exception '登記表上的歸檔流水號都被用掉了'; end if;
   insert into public.contract_register as t (contract_id, contract_no, archive_no, archive_n, dept_id, data)
-  values (p_id, pre || lpad(n::text, 3, '0'), case when length(a::text) >= p_width then a::text else lpad(a::text, p_width, '0') end, a, c.dept_id, p_data)
+  values (p_id, pre || lpad(n::text, 3, '0'), a, a::bigint, c.dept_id, p_data)
   on conflict (contract_id) do update set contract_no = excluded.contract_no, archive_no = excluded.archive_no, archive_n = excluded.archive_n, data = excluded.data
   returning * into r;
   return jsonb_build_object('no', r.contract_no, 'archive', r.archive_no, 'data', r.data);

@@ -95,7 +95,7 @@
 - 機器人不能自己編號：號碼由 `contract_bot_reserve` 在資料庫產生並保留，登記表寫入確認後 `contract_bot_synced` 才正式給號。
 - `contract_bot_jobs` 會把待登記合約的名稱、對象、期間、摘要、申請人、進度給機器人（登記表要寫的內容），看不到合約檔與簽核意見。
 - 保留表登入者讀不到；同步失敗原因（`contract_register_errors`）看得到那份合約的人才讀得到。
-- 本機測試：`scripts/test-contract4-local.mjs` 65 項。
+- 本機測試：`scripts/test-contract4-local.mjs` 69 項。
 
 ## 正式環境上線步驟（每一步都要你確認後再做）
 
