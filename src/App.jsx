@@ -1884,9 +1884,13 @@ function ProjectList({ projects, setProjects, vendors, currentUser, users, onExp
                   </Section>
                 )}
                 {!isEditingModal && (() => {
-                  const hasItems = dm.items && dm.items.length > 0;
-                  const fallbackItems = !hasItems && dm.title ? dm.title.split("、").map(label => ({ label: label.trim() })) : [];
-                  const displayItems = hasItems ? dm.items : fallbackItems;
+                  const saved = dm.items && dm.items.length > 0;
+                  const names = !saved && dm.title ? dm.title.split("、").map(s => s.trim()).filter(Boolean) : [];
+                  // 舊資料只有一個品項：總額就是這個品項的金額
+                  const one = names.length === 1 && (untaxAmt || taxAmt);
+                  const fallbackItems = one ? [{ label: names[0], qty: 1, unitPrice: untaxAmt || null, untaxAmt: untaxAmt || null, taxAmt: taxAmt || null }] : names.map(label => ({ label }));
+                  const hasItems = saved || !!one;
+                  const displayItems = saved ? dm.items : fallbackItems;
                   if (!displayItems.length) return null;
                   return (
                     <Section title="品項明細" color="#00897B">
@@ -1908,7 +1912,7 @@ function ProjectList({ projects, setProjects, vendors, currentUser, users, onExp
                             </tr>
                           ))}</tbody>
                         </table>
-                        {!hasItems && <div style={{ fontSize:11, color:"#bbb", padding:"6px 8px" }}>此筆為舊資料，僅顯示品項名稱</div>}
+                        {!hasItems && <div style={{ fontSize:11, color:"#bbb", padding:"6px 8px" }}>此筆為舊資料，沒有各品項金額，按「編輯」可以補上</div>}
                       </div>
                     </Section>
                   );
