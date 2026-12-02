@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { Fragment, useState, useMemo, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
 import ContractSettings from "./contracts/ContractSettings.jsx";
 import Contracts from "./contracts/Contracts.jsx";
@@ -66,6 +66,16 @@ function GlobalStyles() {
           z-index: 0 !important;
           box-shadow: none !important;
         }
+
+        /* 手機版標題列固定在表格最上面（只固定上方，不凍結左側欄） */
+        .rwd-scroll-container thead th {
+          position: sticky !important;
+          top: 0 !important;
+          z-index: 2 !important;
+          background: #F8F9FA !important;
+          box-shadow: 0 1px 0 #E8E8E8 !important;
+        }
+        .rwd-chip-row::-webkit-scrollbar { display: none; }
 
         /* 手機版表格：取消 fixed layout，讓內容撐開寬度以觸發橫向捲軸 */
         .rwd-scroll-container {
@@ -259,7 +269,7 @@ const toUntax = (n) => Math.round(n / 1.05);
 function Badge({ status }) {
   const c = STATUS_COLOR[status] || { bg: "#eee", text: "#333", dot: "#999" };
   return (
-    <span style={{ background: c.bg, color: c.text, padding: "3px 10px", borderRadius: 20, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
+    <span style={{ background: c.bg, color: c.text, padding: "3px 10px", borderRadius: 20, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap", flexShrink: 0 }}>
       <span style={{ width: 6, height: 6, borderRadius: "50%", background: c.dot, display: "inline-block" }} />
       {status}
     </span>
@@ -596,6 +606,7 @@ function InvoiceForm({ currentUser, vendors, onSubmit, prefillData, onClearPrefi
 // ─── DASHBOARD ────────────────────────────────────────────────────────────────
 function Dashboard({ projects, currentUser }) {
   const [selectedMonth, setSelectedMonth] = useState("all");
+  const [showClosed, setShowClosed] = useState(false), [showClosedMonths, setShowClosedMonths] = useState(false); // 已結案的預設收合
 
   const visible = projects.filter(p => {
     if (currentUser.role === "admin" || currentUser.role === "finance") return true;
@@ -636,6 +647,22 @@ function Dashboard({ projects, currentUser }) {
     });
     return Object.entries(map).sort((a, b) => a[0].localeCompare(b[0]));
   })();
+
+  // 全部收完的月份＝已結案，收合成最上面一列；還有未收款的月份照常列出
+  const closedMonths = monthlyExpected.filter(([, d]) => d.pending === 0);
+  const openMonths = monthlyExpected.filter(([, d]) => d.pending > 0);
+  const sumOf = (rows, k) => rows.reduce((t, [, d]) => t + d[k], 0);
+  // 專案進度：最急的在最上面（到期未付款 → 已開立 → 申請中，同一種依預計收款日由近到遠）；已付款、關係人沖帳＝已結案，收合在下面
+  const URGENT = { "到期未付款": 0, "已開立": 1, "申請中": 2 };
+  const isClosed = (p) => p._effectiveStatus === "已付款" || p._effectiveStatus === "關係人沖帳";
+  const openList = filtered.filter(p => !isClosed(p)).sort((a, b) => (URGENT[a._effectiveStatus] ?? 3) - (URGENT[b._effectiveStatus] ?? 3) || (a.expectedPayDate || "9999").localeCompare(b.expectedPayDate || "9999"));
+  const closedList = filtered.filter(isClosed).sort((a, b) => (b.invoiceDate || "").localeCompare(a.invoiceDate || ""));
+  const ClosedToggle = () => (
+    <button onClick={() => setShowClosed(v => !v)} aria-expanded={showClosed}
+      style={{ width: "100%", textAlign: "left", background: "#FAFAFA", border: "1px solid #F0F0F0", borderRadius: 10, padding: "12px 14px", margin: "0 0 20px", cursor: "pointer", fontSize: 14, color: "#666" }}>
+      {showClosed ? "▾" : "▸"} 已結案 {closedList.length} 筆<span style={{ float: "right", color: "#999" }}>{fmt(closedList.reduce((t, p) => t + (p.taxAmount || 0), 0))}</span>
+    </button>
+  );
 
   const fmtMonth = (m) => {
     if (m === "all") return "全部月份";
@@ -690,11 +717,20 @@ function Dashboard({ projects, currentUser }) {
                 </tr>
               </thead>
               <tbody>
-                {monthlyExpected.map(([ym, d]) => {
+                {closedMonths.length > 0 && (
+                  <tr onClick={() => setShowClosedMonths(v => !v)} style={{ borderBottom: "1px solid #F4F4F4", background: "#FAFAFA", cursor: "pointer" }} aria-expanded={showClosedMonths}>
+                    <td style={{ padding: "10px 14px", color: "#888", whiteSpace: "nowrap" }}>{showClosedMonths ? "▾" : "▸"} 已結案 {closedMonths.length} 個月</td>
+                    <td style={{ padding: "10px 14px", textAlign: "right", color: "#888", whiteSpace: "nowrap" }}>{fmt(sumOf(closedMonths, "total"))}</td>
+                    <td style={{ padding: "10px 14px", textAlign: "right", color: "#7BA27D", whiteSpace: "nowrap" }}>{fmt(sumOf(closedMonths, "received"))}</td>
+                    <td style={{ padding: "10px 14px", textAlign: "right", color: "#bbb" }}>-</td>
+                    <td style={{ padding: "10px 14px", textAlign: "center", color: "#aaa" }}>{sumOf(closedMonths, "count")}</td>
+                  </tr>
+                )}
+                {(showClosedMonths ? monthlyExpected : openMonths).map(([ym, d]) => {
                   const [y, mo] = ym.split("-");
                   return (
-                    <tr key={ym} style={{ borderBottom: "1px solid #F4F4F4" }}>
-                      <td style={{ padding: "10px 14px", fontWeight: 600, color: "#1a1a2e", whiteSpace: "nowrap" }}>{y} 年 {parseInt(mo)} 月</td>
+                    <tr key={ym} style={{ borderBottom: "1px solid #F4F4F4", ...(d.pending === 0 ? { background: "#FCFCFC" } : {}) }}>
+                      <td style={{ padding: "10px 14px", fontWeight: 600, color: d.pending === 0 ? "#999" : "#1a1a2e", whiteSpace: "nowrap" }}>{y} 年 {parseInt(mo)} 月{d.pending === 0 && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 400 }}>已結案</span>}</td>
                       <td style={{ padding: "10px 14px", textAlign: "right", fontWeight: 700, color: "#1a1a2e", whiteSpace: "nowrap" }}>{fmt(d.total)}</td>
                       <td style={{ padding: "10px 14px", textAlign: "right", color: "#2E7D32", fontWeight: 600, whiteSpace: "nowrap" }}>{d.received ? fmt(d.received) : "-"}</td>
                       <td style={{ padding: "10px 14px", textAlign: "right", color: d.pending ? "#E65100" : "#bbb", fontWeight: 600, whiteSpace: "nowrap" }}>{d.pending ? fmt(d.pending) : "-"}</td>
@@ -726,14 +762,17 @@ function Dashboard({ projects, currentUser }) {
           </span>
         </div>
         {filtered.length === 0 && <div style={{ color: "#aaa", textAlign: "center", padding: 32 }}>此月份無資料</div>}
-        {filtered.map(p => {
+        {filtered.length > 0 && openList.length === 0 && <div style={{ color: "#2E7D32", textAlign: "center", padding: "16px 0 24px", fontSize: 14 }}>✅ 沒有待追的款項</div>}
+        {[...openList, ...(showClosed ? closedList : [])].map((p, idx) => {
           const es = p._effectiveStatus;
           const pct = es === "已付款" ? 100 : es === "關係人沖帳" ? 100 : es === "到期未付款" ? 66 : es === "已開立" ? 66 : es === "申請中" ? 33 : 10;
           const colors = { "申請中": "#FF9800", "已開立": "#2196F3", "到期未付款": "#DC3545", "已付款": "#28A745", "關係人沖帳": "#9C27B0" };
           return (
-            <div key={p.id} style={{ marginBottom: 20, paddingBottom: 20, borderBottom: "1px solid #F0F0F0" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                <div>
+            <Fragment key={p.id}>
+            {idx === openList.length && <ClosedToggle />}
+            <div style={{ marginBottom: 20, paddingBottom: 20, borderBottom: "1px solid #F0F0F0", ...(isClosed(p) ? { opacity: 0.7 } : {}) }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 10 }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
                   <span style={{ fontWeight: 600, color: "#1a1a2e" }}>{p.title}</span>
                   <span style={{ marginLeft: 10, fontSize: 12, color: "#888" }}>
                     {p.company} · {p.applicant} · {p.invoiceDate}
@@ -758,8 +797,10 @@ function Dashboard({ projects, currentUser }) {
                 <span>申請中</span><span>發票開立</span><span>款項收取</span>
               </div>
             </div>
+            </Fragment>
           );
         })}
+        {closedList.length > 0 && !showClosed && <ClosedToggle />}
       </Card>
     </div>
   );
@@ -1146,7 +1187,7 @@ function CSVReconcile({ projects, vendors, setProjects }) {
   };
 
   const matchColor = (r) => {
-    if (!r.match) return { bg: "#F3E8FF", tag: <span style={{ background: "#EDE0FF", color: "#6B21A8", padding: "3px 10px", borderRadius: 20, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}><span style={{ width: 6, height: 6, borderRadius: "50%", background: "#9333EA", display: "inline-block" }} />查無發票</span> };
+    if (!r.match) return { bg: "#F3E8FF", tag: <span style={{ background: "#EDE0FF", color: "#6B21A8", padding: "3px 10px", borderRadius: 20, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap", flexShrink: 0 }}><span style={{ width: 6, height: 6, borderRadius: "50%", background: "#9333EA", display: "inline-block" }} />查無發票</span> };
     if (r.diff === 0) return { bg: "#F0FFF4", tag: <Badge status="已付款" /> };
     if (r.matchReason?.includes("人工確認")) return { bg: "#FFFBEA", tag: <span style={{ color: "#B7791F", fontWeight: 600, fontSize: 12 }}>🔍 請人工確認</span> };
     return { bg: "#FFF8E1", tag: <span style={{ color: "#E65100", fontWeight: 600, fontSize: 12 }}>⚠ 金額差異</span> };
@@ -1618,7 +1659,8 @@ function ProjectList({ projects, setProjects, vendors, currentUser, users, onExp
     return isMyProject(p, currentUser);
   });
 
-  const [filter, setFilter] = useState("");
+  // 手機一進來先看最要追的：到期未付款（行政看不到這個狀態，維持全部）
+  const [filter, setFilter] = useState(() => isMobile && currentUser.role !== "clerk" ? "到期未付款" : "");
   const [selectedMonth, setSelectedMonth] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -2039,12 +2081,13 @@ function ProjectList({ projects, setProjects, vendors, currentUser, users, onExp
       </div>
 
       {/* ── 月份切換 Tab ── */}
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12, overflowX: "auto", WebkitOverflowScrolling: "touch", paddingBottom: 4 }}>
-        <span style={{ fontSize: 12, color: "#888", alignSelf: "center", marginRight: 4, whiteSpace: "nowrap" }}>發票開立月份：</span>
+      {/* 手機：月份排成一排往右滑（全部 → 最近 → 最遠），不再一行一行展開佔版面 */}
+      <div className={isMobile ? "rwd-chip-row" : undefined} style={{ display: "flex", gap: 6, flexWrap: isMobile ? "nowrap" : "wrap", marginBottom: 12, overflowX: "auto", WebkitOverflowScrolling: "touch", paddingBottom: 4, ...(isMobile ? { margin: "0 -12px 12px", padding: "0 12px 4px", scrollbarWidth: "none" } : {}) }}>
+        <span style={{ fontSize: 12, color: "#888", alignSelf: "center", marginRight: 4, whiteSpace: "nowrap", flexShrink: 0 }}>發票開立月份：</span>
         {months.map(m => (
           <button key={m} onClick={() => { setSelectedMonth(m); setDateFrom(""); setDateTo(""); }}
             style={{
-              padding: "5px 14px", borderRadius: 20, border: "none", cursor: "pointer", fontSize: 13, whiteSpace: "nowrap",
+              padding: "5px 14px", borderRadius: 20, border: "none", cursor: "pointer", fontSize: 13, whiteSpace: "nowrap", flexShrink: 0,
               background: selectedMonth === m && !dateFrom && !dateTo ? "#1a1a2e" : "#F0F0F0",
               color: selectedMonth === m && !dateFrom && !dateTo ? "#fff" : "#555",
               fontWeight: selectedMonth === m && !dateFrom && !dateTo ? 700 : 400,
@@ -2054,12 +2097,12 @@ function ProjectList({ projects, setProjects, vendors, currentUser, users, onExp
         ))}
       </div>
       {/* ── 自選日期區間 ── */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 20, flexWrap: "wrap", rowGap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 6 : 8, marginBottom: isMobile ? 12 : 20, flexWrap: isMobile ? "nowrap" : "wrap", rowGap: 8 }}>
         <span style={{ fontSize: 12, color: "#888", whiteSpace: "nowrap" }}>自選期間：</span>
-        <input type="date" style={{ ...inp, width: "auto", minWidth: 130, fontSize: 13, padding: "5px 10px" }}
+        <input type="date" aria-label="自選期間起" style={{ ...inp, ...(isMobile ? { flex: 1, minWidth: 0, width: "auto", padding: "5px 4px", fontSize: 12 } : { width: "auto", minWidth: 130, fontSize: 13, padding: "5px 10px" }) }}
           value={dateFrom} onChange={e => { setDateFrom(e.target.value); setSelectedMonth("all"); }} />
         <span style={{ fontSize: 13, color: "#aaa" }}>～</span>
-        <input type="date" style={{ ...inp, width: "auto", minWidth: 130, fontSize: 13, padding: "5px 10px" }}
+        <input type="date" aria-label="自選期間迄" style={{ ...inp, ...(isMobile ? { flex: 1, minWidth: 0, width: "auto", padding: "5px 4px", fontSize: 12 } : { width: "auto", minWidth: 130, fontSize: 13, padding: "5px 10px" }) }}
           value={dateTo} onChange={e => { setDateTo(e.target.value); setSelectedMonth("all"); }} />
         {(dateFrom || dateTo) && (
           <button onClick={() => { setDateFrom(""); setDateTo(""); setSelectedMonth("all"); }}
@@ -2070,7 +2113,7 @@ function ProjectList({ projects, setProjects, vendors, currentUser, users, onExp
       </div>
 
       <Card style={{ padding: 0, overflow: "visible" }}>
-        <div className="rwd-scroll-container" style={{ overflowX: "auto", overflowY: "auto", maxHeight: "calc(100vh - 280px)", WebkitOverflowScrolling: "touch", borderRadius: 16 }}>
+        <div className="rwd-scroll-container" style={{ overflowX: "auto", overflowY: "auto", maxHeight: isMobile ? "calc(100dvh - 120px)" : "calc(100vh - 280px)", WebkitOverflowScrolling: "touch", borderRadius: 16 }}>
           <table style={{ borderCollapse: "collapse", fontSize: 13, tableLayout: isMobile ? "auto" : "fixed", width: isMobile ? "auto" : "100%", minWidth: isMobile ? 700 : 1720 }}>
             <thead>
               <tr style={{ background: "#F8F9FA" }}>
