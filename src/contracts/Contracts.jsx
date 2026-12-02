@@ -30,6 +30,8 @@ const Pick = ({ label, value, options, onChange }) => (
   <Field label={label}><select aria-label={label} style={S.inp} value={value || ""} onChange={e => onChange(e.target.value)}><option value="">請選</option>{options.map(o => <option key={o}>{o}</option>)}</select></Field>
 );
 const Badge = ({ c }) => <span style={{ color: COLOR[c.status], border: `1px solid ${COLOR[c.status]}`, borderRadius: 20, padding: "2px 10px", fontSize: 12, whiteSpace: "nowrap" }}>{c.status}{["簽核中", "退回"].includes(c.status) && c.step ? `・${STEP[c.step]}` : ""}</span>;
+// 下載檔名跟 NAS 歸檔一樣：流水號-合約編號-合約名稱-對象_我方用印／雙方用印
+const pdfName = (archive, no, title, who, kind) => [archive ? String(archive).padStart(3, "0") : "", no, title, who].filter(Boolean).join("-").normalize("NFC").replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "_").replace(/\s+/g, " ").trim().slice(0, 120) + `_${kind}.pdf`;
 const when = (t) => new Date(t).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const CHECK_TEXT = { mode_ok: "已確認用印方式", violation: "違約條款", lawyer_back: "律師發還", send_finance: "加送財會", send_chairman: "加送董事長", kind: "收付", period_ok: "已確認合約期間" };
 const checksText = (k) => Object.entries(k || {}).filter(([, v]) => v !== false && v !== "").map(([a, v]) => CHECK_TEXT[a] ? (v === true ? CHECK_TEXT[a] : `${CHECK_TEXT[a]}：${v}`) : "").filter(Boolean).join("、");
@@ -523,12 +525,12 @@ export default function Contracts({ supa, currentUser }) {
     const openStamped = async () => {
       const w = window.open("", "_blank");
       setBusy(true);
-      try { const u = URL.createObjectURL(await fetchStamped(supa, c.id, estamp.sha256)); if (w) w.location = u; else Object.assign(document.createElement("a"), { href: u, download: `${c.contract_no}_電子用印.pdf` }).click(); setTimeout(() => URL.revokeObjectURL(u), 600000); }
+      try { const u = URL.createObjectURL(await fetchStamped(supa, c.id, estamp.sha256)); if (w) w.location = u; else Object.assign(document.createElement("a"), { href: u, download: pdfName(c.archive_no, c.contract_no, c.title, c.counterparty, c.vendor_signed ? "雙方用印" : "我方用印") }).click(); setTimeout(() => URL.revokeObjectURL(u), 600000); }
       catch (e) { w?.close(); alert("❌ " + e.message); } finally { setBusy(false); }
     };
     const openFinal = async () => {
       setBusy(true);
-      try { const u = URL.createObjectURL(await fetchFinal(supa, c.id, party.sha256)), a = Object.assign(document.createElement("a"), { href: u, download: `${c.contract_no}_雙方用印.pdf` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 600000); }
+      try { const u = URL.createObjectURL(await fetchFinal(supa, c.id, party.sha256)), a = Object.assign(document.createElement("a"), { href: u, download: pdfName(c.archive_no, c.contract_no, c.title, c.counterparty, "雙方用印") }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 600000); }
       catch (e) { alert("❌ " + e.message); } finally { setBusy(false); }
     };
     const press = async (seal, pw) => {

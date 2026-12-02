@@ -28,6 +28,8 @@ const ask = async (path, body) => {
   if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `系統錯誤（${r.status}）`);
   return r;
 };
+// 下載檔名跟 NAS 歸檔一樣：流水號-合約編號-合約名稱-對象_我方用印／雙方用印
+const pdfName = (archive, no, title, who, kind) => [archive ? String(archive).padStart(3, "0") : "", no, title, who].filter(Boolean).join("-").normalize("NFC").replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "_").replace(/\s+/g, " ").trim().slice(0, 120) + `_${kind}.pdf`;
 const hash = async (b) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map(x => x.toString(16).padStart(2, "0")).join("");
 
 function Page({ doc, n, marks, size, urls }) {
@@ -107,9 +109,9 @@ function Back({ info, buf, doc, reload }) {
   };
   return <div className="w">
     <header><h1>{info.title}</h1><dl><dt>合約編號</dt><dd>{info.no}</dd><dt>我方</dt><dd>{info.company}（已用印）</dd><dt>貴方</dt><dd>{info.party.name}</dd>{info.open && <><dt>回傳期限</dt><dd>{when(info.expires_at)}</dd></>}</dl></header>
-    {done && <div className="c" style={{ borderColor: "#15803D" }}><h2 style={{ color: "#15803D" }}>已收到回傳的合約</h2><p className="h">{when(info.signed_at)} 收到，承辦人會完成歸檔。這個連結 30 天後會失效。</p><button className="go" onClick={() => save(buf, `${info.no}_雙方用印.pdf`)}>下載您回傳的檔案</button></div>}
+    {done && <div className="c" style={{ borderColor: "#15803D" }}><h2 style={{ color: "#15803D" }}>已收到回傳的合約</h2><p className="h">{when(info.signed_at)} 收到，承辦人會完成歸檔。這個連結 30 天後會失效。</p><button className="go" onClick={() => save(buf, pdfName(info.archive, info.no, info.title, info.who, "雙方用印"))}>下載您回傳的檔案</button></div>}
     {info.status === "等待" && !info.open && <div className="c"><h2>現在暫停回傳</h2><p className="h" style={{ margin: 0 }}>請稍後再試，或聯絡承辦人。</p></div>}
-    {info.open && <div className="c"><h2>一、下載合約，印出來蓋章</h2><p className="h">我方已經用印。請下載 PDF 印出來，在貴方的位置蓋章或簽名。</p><button onClick={() => save(buf, `${info.no}_我方已用印.pdf`)}>下載 PDF（{doc.numPages} 頁）</button></div>}
+    {info.open && <div className="c"><h2>一、下載合約，印出來蓋章</h2><p className="h">我方已經用印。請下載 PDF 印出來，在貴方的位置蓋章或簽名。</p><button onClick={() => save(buf, pdfName(info.archive, info.no, info.title, info.who, "我方用印"))}>下載 PDF（{doc.numPages} 頁）</button></div>}
     {info.open && <div className="c"><h2>二、掃描或拍照後上傳</h2>
       <p className="h">每一頁都要上傳。掃描成一個 PDF 最清楚；用手機拍請從正上方拍、整頁入鏡，可以一次選多張照片，依選取順序排成頁。</p>
       <div className="r" style={{ marginBottom: 14 }}><span className="up">{file ? "換檔案" : "選擇檔案"}<input type="file" accept="application/pdf,image/jpeg,image/png" multiple disabled={busy} aria-label="選擇回傳的合約檔" onChange={pick} /></span>{file && <span className="h" style={{ margin: 0 }}>{file.name}</span>}</div>
@@ -141,7 +143,7 @@ function App() {
     if (lock.current) return; lock.current = true; setBusy(true); setMsg("");
     try { await ask(path, body); setRej(false); await load(); window.scrollTo(0, 0); } catch (e) { setMsg(e.message); } finally { lock.current = false; setBusy(false); }
   };
-  const save = () => { const u = URL.createObjectURL(new Blob([buf], { type: "application/pdf" })), a = Object.assign(document.createElement("a"), { href: u, download: `${info.no}_${signed ? "雙方用印" : "待簽署"}.pdf` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+  const save = () => { const u = URL.createObjectURL(new Blob([buf], { type: "application/pdf" })), a = Object.assign(document.createElement("a"), { href: u, download: pdfName(info.archive, info.no, info.title, info.who, signed ? "雙方用印" : "我方用印") }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
   return <div className="w">
     <header><h1>{info.title}</h1><dl><dt>合約編號</dt><dd>{info.no}</dd><dt>我方</dt><dd>{info.company}（已用印）</dd><dt>貴方</dt><dd>{party.name}（{party.type}）</dd>{info.open && <><dt>簽署期限</dt><dd>{when(info.expires_at)}</dd></>}</dl></header>
     {signed && <div className="c" style={{ borderColor: "#15803D" }}><h2 style={{ color: "#15803D" }}>簽署完成</h2><p className="h">{when(info.signed_at)} 完成。請下載保存，這個連結 30 天後會失效。</p><button className="go" onClick={save}>下載雙方用印完成的 PDF</button></div>}
