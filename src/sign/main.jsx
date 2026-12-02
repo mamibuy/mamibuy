@@ -74,6 +74,50 @@ function Pad({ px: [W, H], onImage }) {
     onPointerMove={e => { if (cur.current !== e.pointerId) return; const l = st.current[st.current.length - 1], p = at(e), q = l[l.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) > 2) { l.push(p); draw(); } }} onPointerUp={e => cur.current === e.pointerId && end()} onPointerCancel={e => cur.current === e.pointerId && end()} />
     <div className="r" style={{ marginTop: 10 }}><button type="button" disabled={!n} onClick={() => redo(st.current.slice(0, -1))}>退一筆</button><button type="button" disabled={!n} onClick={() => redo([])}>清除重簽</button></div></div>;
 }
+// 丙：對方印出來蓋章後回傳。照片放進 A4 頁面（不要求剛好 A4 比例），PDF 直接送
+const toPdf = async (fs) => {
+  if (fs.length === 1 && fs[0].type === "application/pdf") return fs[0].arrayBuffer();
+  if (!fs.every(f => ["image/jpeg", "image/png"].includes(f.type))) throw new Error("請選一個 PDF，或一到多張 JPG／PNG 照片");
+  const { PDFDocument } = await import("pdf-lib"), doc = await PDFDocument.create(), A4 = [595.28, 841.89];
+  for (const f of fs) {
+    const bmp = await createImageBitmap(f, { imageOrientation: "from-image" }).catch(() => { throw new Error(`${f.name} 讀不出來`); });
+    if (Math.min(bmp.width, bmp.height) < 1000) throw new Error(`${f.name} 太模糊，請用掃描或拉近一點拍（短邊要 1000 px 以上）`);
+    const cv = document.createElement("canvas"); cv.width = bmp.width; cv.height = bmp.height; cv.getContext("2d").drawImage(bmp, 0, 0);
+    const jpg = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.85)), img = await doc.embedJpg(await jpg.arrayBuffer());
+    const [W, H] = bmp.width > bmp.height ? [A4[1], A4[0]] : A4, k = Math.min(W / img.width, H / img.height), pg = doc.addPage([W, H]);
+    pg.drawImage(img, { x: (W - img.width * k) / 2, y: (H - img.height * k) / 2, width: img.width * k, height: img.height * k });
+  }
+  return (await doc.save()).buffer;
+};
+const b64 = (buf) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = () => no(new Error("檔案讀取失敗")); r.readAsDataURL(new Blob([buf])); });
+function Back({ info, buf, doc, reload }) {
+  const [name, setName] = useState(""), [file, setFile] = useState(null), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
+  const done = info.status === "已簽";
+  const save = (b, n) => { const u = URL.createObjectURL(new Blob([b], { type: "application/pdf" })), a = Object.assign(document.createElement("a"), { href: u, download: n }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+  const pick = async (e) => {
+    const fs = [...(e.target.files || [])]; e.target.value = ""; if (!fs.length) return;
+    setMsg(""); setBusy(true);
+    try { const b = await toPdf(fs); if (b.byteLength > 25e6) throw new Error("檔案超過 25 MB，請降低掃描解析度再試"); setFile({ buf: b, name: fs.length === 1 ? fs[0].name : `${fs.length} 張照片` }); }
+    catch (err) { setFile(null); setMsg(err.message); } finally { setBusy(false); }
+  };
+  const send = async () => {
+    if (!confirm("送出後就完成回傳，不能再換檔案。確定送出？")) return;
+    setBusy(true); setMsg("");
+    try { await ask("upload", { name, sha256: info.sha256, pdf: await b64(file.buf) }); await reload(); window.scrollTo(0, 0); } catch (e) { setMsg(e.message); } finally { setBusy(false); }
+  };
+  return <div className="w">
+    <header><h1>{info.title}</h1><dl><dt>合約編號</dt><dd>{info.no}</dd><dt>我方</dt><dd>{info.company}（已用印）</dd><dt>貴方</dt><dd>{info.party.name}</dd>{info.open && <><dt>回傳期限</dt><dd>{when(info.expires_at)}</dd></>}</dl></header>
+    {done && <div className="c" style={{ borderColor: "#15803D" }}><h2 style={{ color: "#15803D" }}>已收到回傳的合約</h2><p className="h">{when(info.signed_at)} 收到，承辦人會完成歸檔。這個連結 30 天後會失效。</p><button className="go" onClick={() => save(buf, `${info.no}_雙方用印.pdf`)}>下載您回傳的檔案</button></div>}
+    {info.status === "等待" && !info.open && <div className="c"><h2>現在暫停回傳</h2><p className="h" style={{ margin: 0 }}>請稍後再試，或聯絡承辦人。</p></div>}
+    {info.open && <div className="c"><h2>一、下載合約，印出來蓋章</h2><p className="h">我方已經用印。請下載 PDF 印出來，在貴方的位置蓋章或簽名。</p><button onClick={() => save(buf, `${info.no}_我方已用印.pdf`)}>下載 PDF（{doc.numPages} 頁）</button></div>}
+    {info.open && <div className="c"><h2>二、掃描或拍照後上傳</h2>
+      <p className="h">每一頁都要上傳。掃描成一個 PDF 最清楚；用手機拍請從正上方拍、整頁入鏡，可以一次選多張照片，依選取順序排成頁。</p>
+      <div className="r" style={{ marginBottom: 14 }}><span className="up">{file ? "換檔案" : "選擇檔案"}<input type="file" accept="application/pdf,image/jpeg,image/png" multiple disabled={busy} aria-label="選擇回傳的合約檔" onChange={pick} /></span>{file && <span className="h" style={{ margin: 0 }}>{file.name}</span>}</div>
+      <label className="f"><b>上傳人姓名</b><input type="text" maxLength={50} autoComplete="name" value={name} onChange={e => setName(e.target.value)} /></label>
+      {msg && <p className="e" role="alert" style={{ marginBottom: 12 }}>{msg}</p>}
+      <button className="go" disabled={busy || !file || !name.trim()} onClick={send}>{busy ? "處理中⋯" : "送出回傳"}</button></div>}
+  </div>;
+}
 function App() {
   const [info, setInfo] = useState(null), [doc, setDoc] = useState(null), [buf, setBuf] = useState(null), [err, setErr] = useState(""), [msg, setMsg] = useState("");
   const [urls, setUrls] = useState({}), [v, setV] = useState({ name: "", title: "", agree: false, reason: "" }), [busy, setBusy] = useState(false), [rej, setRej] = useState(false);
@@ -88,8 +132,9 @@ function App() {
   };
   useEffect(() => { load(); }, []);
   const image = (k, u) => setUrls(x => ({ ...x, [k]: u }));
-  if (err) return <div className="w"><header><h1>合約簽署</h1></header><div className="c" role="alert"><p style={{ margin: 0 }}>{err}</p></div></div>;
-  if (!info || !doc) return <div className="w"><header><h1>合約簽署</h1></header><div className="c">載入中⋯</div></div>;
+  if (err) return <div className="w"><header><h1>合約</h1></header><div className="c" role="alert"><p style={{ margin: 0 }}>{err}</p></div></div>;
+  if (!info || !doc) return <div className="w"><header><h1>合約</h1></header><div className="c">載入中⋯</div></div>;
+  if (info.party.mode === "丙") return <Back info={info} buf={buf} doc={doc} reload={load} />;
   const party = info.party, law = party.type === "法人", kinds = [...new Set(party.marks.map(m => m.kind))], signed = info.status === "已簽";
   const lack = [...kinds.filter(k => !urls[k]).map(k => k === "簽名" ? "簽名" : k), ...(!v.name.trim() ? ["簽署人姓名"] : []), ...(law && !v.title.trim() ? ["職稱"] : []), ...(!v.agree ? ["勾選同意"] : [])];
   const act = async (path, body) => {
