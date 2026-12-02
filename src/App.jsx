@@ -2,6 +2,8 @@ import { useState, useMemo, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
 import ContractSettings from "./contracts/ContractSettings.jsx";
 import Contracts from "./contracts/Contracts.jsx";
+import Docs from "./contracts/Docs.jsx";
+import ContractSearch from "./contracts/ContractSearch.jsx";
 
 // ─── 新竹模組共用常數（HsinchuApp 使用）─────────────────────────────────────
 const _inp={border:"1.5px solid #E8E8E8",borderRadius:8,padding:"9px 12px",fontSize:14,color:"#1a1a2e",outline:"none",width:"100%",boxSizing:"border-box",background:"#fff"};
@@ -230,6 +232,7 @@ const ROLE_PERMS = {
   finance:   ["dashboard","invoice-form","projects","csv","contracts"],
   admin:     ["dashboard","invoice-form","projects","vendors","csv","users","contracts","contract-settings"],
 };
+const STAFF_PAGES = ["docs", "contract-search"];
 const defaultPageFor = (role) => ROLE_PERMS[role]?.includes("dashboard") ? "dashboard" : (ROLE_PERMS[role]?.[0] || "dashboard");
 const STATUS_COLOR = {
   "申請中":     {bg:"#FFF3CD",text:"#856404",dot:"#FFC107"},
@@ -2769,6 +2772,7 @@ export default function App() {
   const [drawer, setDrawer] = useState(false); // 手機左側抽屜選單
   const [navOpen, setNavOpen] = useState(() => { try { return JSON.parse(localStorage.getItem("navOpen")) || {}; } catch { return {}; } });
   const toggleNav = (id, open) => setNavOpen(o => { const n = { ...o, [id]: !open }; try { localStorage.setItem("navOpen", JSON.stringify(n)); } catch {} return n; });
+  const [docStaff, setDocStaff] = useState(false); // 是不是管理部或管理員（看得到歸檔公文函、合約查詢）
   const [theme, setTheme] = useState("invoice");
 
   const [invoiceProjects, setInvoiceProjects] = useState([]);
@@ -2869,6 +2873,10 @@ export default function App() {
     if (error) setLoginError("寄送失敗：" + error.message);
     else setLoginInfo("如果這個 Email 有帳號，重設密碼信已寄出，請到信箱點連結設定新密碼。");
   };
+  useEffect(() => {
+    if (!currentUser?.id) { setDocStaff(false); return; }
+    supa.rpc("doc_staff").then(({ data }) => setDocStaff(data === true), () => setDocStaff(false));
+  }, [currentUser?.id]);
   const handleLogout = async () => { await supa.auth.signOut(); setCurrentUser(null); setPage("dashboard"); };
   const changeMyPassword = async () => {
     if (myPw.length < 8) { showToast("❌ 密碼至少 8 個字元","error"); return false; }
@@ -3085,20 +3093,21 @@ export default function App() {
     );
   }
 
-  const canAccess = (p) => (ROLE_PERMS[currentUser.role] || []).includes(p);
+  // 歸檔公文函、合約查詢：管理部（合約設定裡的管理部職務）或管理員，由資料庫判斷
+  const canAccess = (p) => STAFF_PAGES.includes(p) ? docStaff : (ROLE_PERMS[currentUser.role] || []).includes(p);
   const ALL_NAV = [
     {id:"dashboard",label:"儀表板",icon:"📊"},{id:"invoice-form",label:"申請發票",icon:"📄"},
     {id:"projects",label:"進度",icon:"🧾"},{id:"vendors",label:"廠商管理",icon:"🏢"},
     {id:"csv",label:"銀行對賬",icon:"🏦"},{id:"users",label:"帳號管理",icon:"👥"},
     // 合約用印開給所有角色，看得到哪些合約由資料庫決定；合約設定只有 admin
-    {id:"contracts",label:"合約用印",icon:"📑"},{id:"contract-settings",label:"合約設定",icon:"🔏"},
+    {id:"contracts",label:"合約用印",icon:"📑"},{id:"docs",label:"歸檔公文函",icon:"📨"},{id:"contract-search",label:"合約查詢",icon:"🔎"},{id:"contract-settings",label:"合約設定",icon:"🔏"},
   ];
   const navItems = ALL_NAV.filter(item => canAccess(item.id));
   // 桌機左側選單：四大類，項目收在裡面；勞報是另一個系統，開新分頁
   const NAV_GROUPS = [
     {id:"invoice",label:"發票",icon:"🧾",items:["dashboard","invoice-form","projects","csv"]},
     {id:"labor",label:"勞報",icon:"📝",link:true},
-    {id:"contract",label:"合約",icon:"📑",items:["contracts"]},
+    {id:"contract",label:"合約",icon:"📑",items:["contracts","docs","contract-search"]},
     {id:"settings",label:"設定",icon:"⚙️",items:["vendors","users","contract-settings"]},
   ].map(g => ({ ...g, nav: navItems.filter(i => (g.items || []).includes(i.id)) })).filter(g => g.link || g.nav.length);
   // 新竹頁沒有這些子頁：在新竹頁點選單項目時切回發票，也不標示目前頁
@@ -3194,6 +3203,8 @@ export default function App() {
               {page==="csv"          &&canAccess("csv")         &&<CSVReconcile projects={projectsWithStatus} vendors={vendors} setProjects={setProjectsWithDb}/>}
               {page==="users"        &&canAccess("users")       &&<UserManagement users={users} setUsers={setUsers} currentUser={currentUser}/>}
               {page==="contracts"&&canAccess("contracts")&&<Contracts supa={supa} currentUser={currentUser}/>}
+              {page==="docs"&&canAccess("docs")&&<Docs supa={supa}/>}
+              {page==="contract-search"&&canAccess("contract-search")&&<ContractSearch supa={supa}/>}
               {page==="contract-settings"&&canAccess("contract-settings")&&<ContractSettings supa={supa} users={users}/>}
             </>
           )}
