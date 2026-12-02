@@ -2756,6 +2756,9 @@ export default function App() {
   const [session, setSession] = useState(undefined);       // undefined = 還在確認登入狀態
   const [loginPwShow, setLoginPwShow] = useState(false);
   const [page, setPage] = useState("dashboard");
+  // 左側選單分組的展開狀態（只記在這台瀏覽器）；沒記過的組，有目前頁面的才展開
+  const [navOpen, setNavOpen] = useState(() => { try { return JSON.parse(localStorage.getItem("navOpen")) || {}; } catch { return {}; } });
+  const toggleNav = (id, open) => setNavOpen(o => { const n = { ...o, [id]: !open }; try { localStorage.setItem("navOpen", JSON.stringify(n)); } catch {} return n; });
   const [theme, setTheme] = useState("invoice");
 
   const [invoiceProjects, setInvoiceProjects] = useState([]);
@@ -3081,6 +3084,13 @@ export default function App() {
     {id:"contracts",label:"合約用印",icon:"📑"},{id:"contract-settings",label:"合約設定",icon:"🔏"},
   ];
   const navItems = ALL_NAV.filter(item => canAccess(item.id));
+  // 桌機左側選單：四大類，項目收在裡面；勞報是另一個系統，開新分頁
+  const NAV_GROUPS = [
+    {id:"invoice",label:"發票",icon:"🧾",items:["dashboard","invoice-form","projects","csv"]},
+    {id:"labor",label:"勞報",icon:"📝",link:true},
+    {id:"contract",label:"合約",icon:"📑",items:["contracts"]},
+    {id:"settings",label:"設定",icon:"⚙️",items:["vendors","users","contract-settings"]},
+  ].map(g => ({ ...g, nav: navItems.filter(i => (g.items || []).includes(i.id)) })).filter(g => g.link || g.nav.length);
 
   return (
     <div style={{minHeight:"100vh",background:"#F5F6FA",fontFamily:"'Noto Sans TC','Microsoft JhengHei',sans-serif"}}>
@@ -3131,19 +3141,31 @@ export default function App() {
           <div style={{padding:"8px 20px 12px",fontSize:11,color:"#aaa",fontWeight:600,borderBottom:"1px solid #F5F5F5",marginBottom:4}}>
             {THEMES[theme].icon} {THEMES[theme].label}
           </div>
-          {navItems.map(item=>(
-            <button key={item.id} onClick={()=>setPage(item.id)}
-              style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"12px 20px",border:"none",background:page===item.id?`${THEMES[theme].color}18`:"transparent",color:page===item.id?THEMES[theme].color:"#666",fontWeight:page===item.id?700:400,cursor:"pointer",fontSize:14,borderLeft:page===item.id?`3px solid ${THEMES[theme].color}`:"3px solid transparent"}}>
-              <span>{item.icon}</span>{item.label}
-            </button>
-          ))}
-          {/* 另一個系統，開新分頁；用同一組帳密登入 */}
-          <div style={{borderTop:"1px solid #F5F5F5",marginTop:8,paddingTop:8}}>
-            <a href={LABOR_URL} target="_blank" rel="noopener" title="在新分頁開啟勞報系統（用同一組帳密登入）"
-              style={{display:"flex",alignItems:"center",gap:10,padding:"12px 20px",color:"#666",fontSize:14,textDecoration:"none",borderLeft:"3px solid transparent"}}>
-              <span>📝</span>勞報<span style={{marginLeft:"auto",fontSize:12,color:"#aaa"}}>開新分頁</span>
-            </a>
-          </div>
+          {NAV_GROUPS.map(g=>{
+            const open = navOpen[g.id] ?? (g.link || g.nav.some(i=>i.id===page));
+            const here = !open && g.nav.some(i=>i.id===page);
+            return (
+              <div key={g.id} style={{marginBottom:2}}>
+                <button onClick={()=>toggleNav(g.id, open)} aria-expanded={open}
+                  style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"11px 20px",border:"none",background:"transparent",color:here?THEMES[theme].color:"#1a1a2e",fontWeight:700,cursor:"pointer",fontSize:14,borderLeft:here?`3px solid ${THEMES[theme].color}`:"3px solid transparent"}}>
+                  <span>{g.icon}</span>{g.label}
+                  <span style={{marginLeft:"auto",fontSize:10,color:"#aaa",transition:"transform 0.2s",transform:open?"rotate(90deg)":"none"}}>▶</span>
+                </button>
+                {open&&(g.link?(
+                  /* 另一個系統，開新分頁；用同一組帳密登入 */
+                  <a href={LABOR_URL} target="_blank" rel="noopener" title="在新分頁開啟勞報系統（用同一組帳密登入）"
+                    style={{display:"flex",alignItems:"center",gap:10,padding:"10px 20px 10px 46px",color:"#666",fontSize:14,textDecoration:"none",borderLeft:"3px solid transparent"}}>
+                    勞報系統<span style={{marginLeft:"auto",fontSize:12,color:"#aaa"}}>開新分頁</span>
+                  </a>
+                ):g.nav.map(item=>(
+                  <button key={item.id} onClick={()=>setPage(item.id)}
+                    style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"10px 20px 10px 46px",border:"none",background:page===item.id?`${THEMES[theme].color}18`:"transparent",color:page===item.id?THEMES[theme].color:"#666",fontWeight:page===item.id?700:400,cursor:"pointer",fontSize:14,borderLeft:page===item.id?`3px solid ${THEMES[theme].color}`:"3px solid transparent"}}>
+                    {item.label}
+                  </button>
+                )))}
+              </div>
+            );
+          })}
         </div>
         <div className="content-area" style={{flex:1,padding:24,overflowY:"auto"}}>
           {theme==="hsinchu"?(
