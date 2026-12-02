@@ -25,6 +25,12 @@ export const fetchFinal = async (supa, id, sha) => {
   if (await sha256(buf) !== sha) throw new Error("下載到的檔案和登記的不一致，請重新整理");
   return new Blob([buf], { type: "application/pdf" });
 };
+// 歸檔到 NAS；紙本要附掃描檔。NAS 沒連上時錯誤訊息是 NAS_OFFLINE
+export const archiveContract = async (supa, id, buf) => (await ask(supa, `/contracts/${id}/archive`, { method: "POST", body: buf ? new Blob([buf]) : "" })).json();
+export const archiveName = (c) => [String(c.archive_no || "").padStart(3, "0"), c.contract_no, c.title, c.counterparty].filter(Boolean).join("-").normalize("NFC").replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\\/:*?"<>|]/g, "_").replace(/\s+/g, " ").trim() + ".pdf";
+export const archiveDoc = async (supa, id, buf) => (await ask(supa, `/docs/${id}/archive`, { method: "POST", body: new Blob([buf]) })).json();
+// 合約查詢：找 NAS 上的檔。找到多個時回 {many: [...]}，再帶 pick 指定
+export const indexFile = async (supa, tab, row, pick) => { const r = await ask(supa, "/index/file", { method: "POST", body: JSON.stringify({ tab, row, ...(pick ? { pick } : {}) }) }); return r.headers.get("content-type")?.includes("pdf") ? { blob: await r.blob() } : r.json(); };
 export const fetchLink = async (supa, id) => (await ask(supa, `/contracts/${id}/link`)).json();
 // 對方的用印框：用負的編號當成印章，和我方的章共用同一套拖放
 export const PARTY = { "-1": { kind: "大章", w: 30, h: 30 }, "-2": { kind: "小章", w: 18, h: 18 }, "-3": { kind: "簽名", w: 50, h: 20 } };
