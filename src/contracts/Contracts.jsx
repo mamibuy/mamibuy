@@ -91,7 +91,7 @@ const CSS = `
 @media(max-width:640px){.cf-head{padding:20px 18px 16px}.cf section,.cf footer{padding-left:18px;padding-right:18px}.cf-note{margin:0 18px 16px}.cf-grid{gap:14px}.cf-grid>*,.cf-grid>.w1{grid-column:1/-1}.cf-grid>.cf-date{grid-column:span 2}.cf-cos{grid-template-columns:1fr}.cf input[type=date]{padding:10px 6px;font-size:14px}.cf-act .go{flex:1 1 100%}}
 `;
 
-const MODES = { 乙: ["只需要我方用印", "用印完成就進入歸檔，PDF 會寄給你轉給對方"], 丙: ["對方印出來蓋章後回傳", "用印完成後給對方上傳連結，對方蓋好章掃描上傳就進入歸檔"], 甲: ["對方也要電子用印", "用印完成後給對方專屬連結，由對方線上蓋章或簽名"] };
+const MODES = { 乙: ["只需要我方用印", "用印完成就進入歸檔，PDF 會寄給你轉給對方"], 丙: ["對方印出來蓋章後回傳", "用印完成後給對方上傳連結，對方蓋好章掃描上傳就進入歸檔"], 甲: ["對方也要用我們的電子簽名系統", "用印完成後給對方專屬連結，由對方線上蓋章或簽名"] };
 const BACK = (m) => m === "甲" || m === "丙"; // 要等對方回來的模式
 const emailOk = (x) => /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(x);
 // 申請／修改表單
