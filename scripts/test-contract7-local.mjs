@@ -23,7 +23,7 @@ const { data: bu } = await createClient(URL, process.env.LOCAL_SERVICE_KEY, { au
 sql(`insert into contract_bots values ('${bu.user.id}','t')`); const B = await login("bot7@test.local", "LocalTest-Bot777"), K = await login("finance@test.local", "LocalTest-Fin123"), C = await login("clerk@test.local", "LocalTest-Clk123"), N = client();
 const uK = uid("測試財務"), uC = uid("測試行政"); sql(`delete from user_duties where duty='seal_keeper'; insert into user_duties(user_id,duty,seal_id) select ${uK},'seal_keeper',id from seals`);
 const set = (x) => sql(`update contract_estamp_settings set ${x}`), on = () => set(`enabled=true,two_people=true,company_ids=array[${ST}],kinds=array['制式','非制式']`);
-const E = { seal_mode: "電子", seal_ids: [b1, s1], marks: [mk(b1), mk(s1)] }, stamp = (c, i, s, r) => c.rpc("contract_estamp", { p_id: i, p_rev: r ?? get(i).rev, p_seal: s });
+const J = { mode: "甲", type: "法人", name: "對方", email: "", marks: [{ page: 1, kind: "大章", x_mm: 100, y_mm: 100, rotate: 0 }] }, E = { party: J, seal_mode: "電子", seal_ids: [b1, s1], marks: [mk(b1), mk(s1)] }, stamp = (c, i, s, r) => c.rpc("contract_estamp", { p_id: i, p_rev: r ?? get(i).rev, p_seal: s });
 const bot = (f, a = {}) => B.rpc(f, a), row = (i) => JSON.parse(sql(`select row_to_json(e) from contract_estamps e where contract_id=${i}`) || "null"); let num = 100;
 const ready = async (d = {}, no = true) => { const z = await trySend({ ...E, ...d }); if (z.error) throw new Error(z.error.message); for (const [c, k] of [[M, H], [A, { kind: "付款" }], [A, { period_ok: true, violation: "無" }], [A, { violation: "無" }]]) { const q = await act(c, z.id, "核准", k); if (q.error) throw new Error(q.error.message); } if (no) sql(`select contract_assign_no(${z.id},'PN261201${num++}')`); return z.id; };
 
@@ -62,7 +62,7 @@ const sh = async (c) => (await c.rpc("contract_estamp_sha", { p_id: i })).data; 
 check("沒關係的人看不到進度", (await C.from("contract_estamps").select("*")).data.length === 0); for (const c of [A, K, P]) check("前端不能改進度表", !!(await c.from("contract_estamps").update({ error: "x" }).eq("contract_id", i)).error);
 check("異動紀錄有", Number(sql(`select count(*) from audit_log where table_name='contract_estamps'`)) >= 2);
 // 對方先用印
-i = await ready({ vendor_signed: true, seal_ids: [b1], marks: [mk(b1)] }); await stamp(K, i, b1); r = await bot("contract_bot_estamped", { p_id: i, p_code: row(i).code, p_source: "a".repeat(64), p_sha: "e".repeat(64), p_bytes: 9 }); check("對方先用印：到待歸檔", !r.error && get(i).status === "待歸檔", msg(r));
+i = await ready({ party: { mode: "乙" }, vendor_signed: true, seal_ids: [b1], marks: [mk(b1)] }); await stamp(K, i, b1); r = await bot("contract_bot_estamped", { p_id: i, p_code: row(i).code, p_source: "a".repeat(64), p_sha: "e".repeat(64), p_bytes: 9 }); check("對方先用印：到待歸檔", !r.error && get(i).status === "待歸檔", msg(r));
 i = await ready({ seal_ids: [b1], marks: [mk(b1)] }, false); r = await stamp(K, i, b1); check("沒編號不能用印", bad(r, "編號"), msg(r));
 // 兩個人
 sql(`update user_duties set user_id=${uA} where duty='seal_keeper'`); i = await ready({ seal_ids: [b1], marks: [mk(b1)] }); r = await stamp(A, i, b1); check("核准過的人不能用印", bad(r, "另一個人"), msg(r));

@@ -50,7 +50,7 @@ i = await back({ seams: [{ seal_id: b1, y_mm: 105 }] }); await save(i, { title: 
 r = await save(i, { seams: [] }); check("簽核中不能改騎縫", !!r.error && get(i).seams.length === 1);
 check("不能直接改表", !!(await P.from("contracts").update({ seams: [] }).eq("id", i)).error && get(i).seams.length === 1);
 r = await P.rpc("contract_key", { c: {} }); check("contract_key 前端呼叫不到", !!r.error); r = await P.rpc("contract_seam_guard", {}); check("contract_seam_guard 前端呼叫不到", !!r.error);
-check("觸發器排在檔案檢查之後", sql("select string_agg(tgname, ',' order by tgname) from pg_trigger where tgrelid='contracts'::regclass and tgname like 'contract_%guard'") === "contract_file_guard,contract_seam_guard");
+check("觸發器排在檔案檢查之後", sql("select string_agg(tgname, ',' order by tgname) from pg_trigger where tgrelid='contracts'::regclass and tgname like 'contract_%guard'") === "contract_file_guard,contract_party_guard,contract_seam_guard");
 // 走到蓋章
 r = await trySend({ seams: [{ seal_id: b1, y_mm: 105 }] }); await act(M, r.id, "核准", H); await act(A, r.id, "核准", { kind: "付款" }); await act(A, r.id, "核准", { period_ok: true, violation: "無" }); await act(A, r.id, "核准", { violation: "無" });
 check("有騎縫的走得到待用印", get(r.id).status === "待用印"); sql(`select contract_assign_no(${r.id},'PN261201777')`); const z = await A.rpc("contract_stamp", { p_id: r.id, p_rev: get(r.id).rev, p_seal: b1 }); check("蓋得了章", !z.error, msg(z));
