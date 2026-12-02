@@ -284,6 +284,7 @@ function StatCard({ label, value, color, icon }) {
 
 // ─── INVOICE FORM ─────────────────────────────────────────────────────────────
 function InvoiceForm({ currentUser, vendors, onSubmit, prefillData, onClearPrefill }) {
+  const isMobile = useIsMobile(); // 手機：開立項目改成一項一張小卡
   const [form, setForm] = useState({
     company: currentUser.company === "所有" ? "紳太" : currentUser.company,
     clientTitle: "", taxId: "", invoiceDate: "", expectedPayDate: "", payMethod: "匯款", vendorId: "", file: null,
@@ -436,8 +437,8 @@ function InvoiceForm({ currentUser, vendors, onSubmit, prefillData, onClearPrefi
       <Card style={{ marginBottom: 16 }}>
         <h3 style={sectionTitle}>開立項目</h3>
         {form.items.map((item, i) => (
-          <div key={i} style={{ display: "grid", gridTemplateColumns: "2fr 80px 120px 120px 120px 36px", gap: 8, marginBottom: 8, alignItems: "center" }}>
-            <select style={inp} value={item.label} onChange={e => handleItemLabelChange(i, e.target.value)}>
+          <div key={i} style={isMobile ? { display: "grid", gridTemplateColumns: "1fr 1fr 40px", gap: 8, marginBottom: 12, padding: 10, border: "1px solid #F0F0F0", borderRadius: 12, alignItems: "center" } : { display: "grid", gridTemplateColumns: "2fr 80px 120px 120px 120px 36px", gap: 8, marginBottom: 8, alignItems: "center" }}>
+            <select style={{ ...inp, ...(isMobile ? { gridColumn: "1 / 3" } : {}) }} value={item.label} onChange={e => handleItemLabelChange(i, e.target.value)}>
               <option value="">選擇項目</option>
               {ITEMS_CATALOG.map(c => <option key={c.label}>{c.label}</option>)}
               {item.label && !ITEMS_CATALOG.some(c => c.label === item.label) && <option value={item.label}>{item.label}（自訂）</option>}
@@ -445,12 +446,12 @@ function InvoiceForm({ currentUser, vendors, onSubmit, prefillData, onClearPrefi
             </select>
             <input style={{ ...inp, textAlign: "center" }} type="text" inputMode="numeric" value={item.qty || ""} onChange={e => { const v = parseInt(e.target.value.replace(/\D/g,""),10); updateItem(i, "qty", isNaN(v) ? 0 : v); }} placeholder="數量" />
             <input style={{ ...inp, textAlign: "right" }} type="text" inputMode="numeric" value={item.unitPrice || ""} onChange={e => { const v = parseInt(e.target.value.replace(/\D/g,""),10); updateItem(i, "unitPrice", isNaN(v) ? 0 : v); }} placeholder="單價" />
-            <div style={{ ...inp, background: "#F8F9FA", textAlign: "right", color: "#555", fontSize: 13 }}>{item.untaxAmt ? item.untaxAmt.toLocaleString() : "-"}</div>
-            <div style={{ ...inp, background: "#E8F5E9", textAlign: "right", color: "#2E7D32", fontWeight: 700, fontSize: 13 }}>{item.taxAmt ? item.taxAmt.toLocaleString() : "-"}</div>
-            <button onClick={() => setForm({ ...form, items: form.items.filter((_, j) => j !== i) })} style={{ border: "none", background: "#fee", color: "#c33", borderRadius: 8, cursor: "pointer", height: 38, fontSize: 16 }}>×</button>
+            <div style={{ ...inp, background: "#F8F9FA", textAlign: "right", color: "#555", fontSize: 13, ...(isMobile ? { gridColumn: 1 } : {}) }}>{isMobile && <span style={{ float: "left", color: "#999", fontSize: 11 }}>未稅</span>}{item.untaxAmt ? item.untaxAmt.toLocaleString() : "-"}</div>
+            <div style={{ ...inp, background: "#E8F5E9", textAlign: "right", color: "#2E7D32", fontWeight: 700, fontSize: 13 }}>{isMobile && <span style={{ float: "left", color: "#7BA27D", fontSize: 11, fontWeight: 400 }}>含稅</span>}{item.taxAmt ? item.taxAmt.toLocaleString() : "-"}</div>
+            <button aria-label="刪除這個項目" onClick={() => setForm({ ...form, items: form.items.filter((_, j) => j !== i) })} style={{ border: "none", background: "#fee", color: "#c33", borderRadius: 8, cursor: "pointer", height: 38, fontSize: 16, ...(isMobile ? { gridColumn: 3, gridRow: 1 } : {}) }}>×</button>
           </div>
         ))}
-        <div style={{ display: "grid", gridTemplateColumns: "2fr 80px 120px 120px 120px 36px", gap: 8, marginBottom: 12, paddingLeft: 0 }}>
+        <div style={{ display: isMobile ? "none" : "grid", gridTemplateColumns: "2fr 80px 120px 120px 120px 36px", gap: 8, marginBottom: 12, paddingLeft: 0 }}>
           <div style={{ color: "#888", fontSize: 11, textAlign: "center" }}>項目名稱</div>
           <div style={{ color: "#888", fontSize: 11, textAlign: "center" }}>數量</div>
           <div style={{ color: "#888", fontSize: 11, textAlign: "center" }}>單價</div>
@@ -1583,14 +1584,15 @@ function VendorManagement({ vendors, setVendors, canEdit }) {
       <div style={{ display: "grid", gap: 12 }}>
         {vendors.map((v, i) => (
           <Card key={v.id} style={{ padding: "16px 20px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: 15, color: "#1a1a2e", marginBottom: 4 }}>{v.name}</div>
-                <div style={{ fontSize: 12, color: "#888", lineHeight: 2 }}>
-                  統編：{v.taxId}　｜　{v.bank} {v.branch}　｜　戶名：{v.accountName}　｜　帳號：{v.account}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
+              <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+                <div style={{ fontWeight: 700, fontSize: 15, color: "#1a1a2e", marginBottom: 4, overflowWrap: "anywhere" }}>{v.name}</div>
+                <div style={{ fontSize: 12, color: "#888", lineHeight: 1.9, overflowWrap: "anywhere" }}>
+                  {/* 空的欄位不顯示，免得一排「｜」 */}
+                  {[v.taxId && `統編：${v.taxId}`, [v.bank, v.branch].filter(Boolean).join(" "), v.accountName && `戶名：${v.accountName}`, v.account && `帳號：${v.account}`].filter(Boolean).join("　｜　") || "（還沒填資料）"}
                 </div>
               </div>
-              {canEdit && <div style={{ display: "flex", gap: 8 }}>
+              {canEdit && <div style={{ display: "flex", gap: 8, flexShrink: 0, whiteSpace: "nowrap" }}>
                 <button onClick={() => { setEditing(i); setForm({ name: v.name, taxId: v.taxId, bank: v.bank, branch: v.branch, accountName: v.accountName, account: v.account }); setShowForm(true); }}
                   style={{ border: "1px solid #ddd", background: "#F8F9FA", padding: "6px 12px", borderRadius: 8, cursor: "pointer", fontSize: 12 }}>✏️ 編輯</button>
                 <button onClick={() => setVendors(vendors.filter((_, j) => j !== i))}
@@ -2259,6 +2261,7 @@ function ProjectList({ projects, setProjects, vendors, currentUser, users, onExp
 
 // ─── USER MANAGEMENT ─────────────────────────────────────────────────────────
 function UserManagement({ users, setUsers, currentUser }) {
+  const isMobile = useIsMobile(); // 手機：表格改成一人一張卡，不再把角色、狀態擠成直排
   // 帳號資料寫入一律走 Edge Function admin-users（service role 只存在 Supabase 端）
   const emptyForm = { name: "", email: "", role: "applicant", company: "紳太", active: true, password: "", invite: true };
   const [form, setForm] = useState(emptyForm);
@@ -2403,7 +2406,25 @@ function UserManagement({ users, setUsers, currentUser }) {
         </Card>
       )}
 
-      <Card>
+      {isMobile && <Card style={{ padding: "4px 16px" }}>
+        {users.map(u => (
+          <div key={u.id} style={{ padding: "14px 0", borderBottom: "1px solid #F0F0F0" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <b style={{ fontSize: 15, color: "#1a1a2e" }}>{u.name}</b>
+              <span style={{ background: "#E8F5E9", color: "#2E7D32", padding: "2px 8px", borderRadius: 6, fontSize: 12, whiteSpace: "nowrap" }}>{ROLES[u.role]}</span>
+              <span style={{ marginLeft: "auto", color: u.active ? "#4CAF50" : "#F44336", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>{u.active ? "● 啟用" : "● 停用"}</span>
+            </div>
+            <div style={{ fontSize: 13, color: "#555", marginTop: 4, overflowWrap: "anywhere" }}>{u.email || <span style={{ color: "#DC3545", fontSize: 12 }}>未設定 Email（無法登入）</span>}</div>
+            <div style={{ fontSize: 12, color: "#888", marginTop: 2 }}>{[u.company, u.authId ? "登入帳號已建立" : "登入帳號尚未建立"].filter(Boolean).join("・")}</div>
+            <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+              <button onClick={() => openEdit(u)} style={{ border: "1px solid #ddd", background: "#F8F9FA", color: "#444", padding: "8px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 }}>✏️ 編輯</button>
+              <button onClick={() => { setPwModal({ userId: u.id }); setNewPw(""); setShowPw(false); }} style={{ border: "1px solid #C8DCF7", background: "#EBF5FF", color: "#0056b3", padding: "8px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 }}>🔑 密碼</button>
+              {u.id !== currentUser?.id && <button onClick={() => toggleActive(u)} disabled={busy} style={{ border: `1px solid ${u.active ? "#fcc" : "#c8e6c9"}`, background: u.active ? "#fff5f5" : "#f0fff4", color: u.active ? "#c33" : "#2E7D32", padding: "8px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 }}>{u.active ? "停用" : "啟用"}</button>}
+            </div>
+          </div>
+        ))}
+      </Card>}
+      <Card style={isMobile ? { display: "none" } : undefined}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
           <thead>
             <tr style={{ background: "#F8F9FA" }}>
@@ -2629,7 +2650,7 @@ function HsinchuApp({ currentUser }) {
         {tab==="apply"&&<div>
           <_HCard style={{marginBottom:20}}>
             <div style={{fontSize:16,fontWeight:700,marginBottom:16}}>新增使用申請</div>
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:16}}>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:16,marginBottom:16}}>
               <div style={_field}><label style={_lbl}>部門</label>
                 <select style={_inp} value={applyForm.dept} onChange={e=>setApplyForm(f=>({...f,dept:e.target.value}))}>
                   <option value="">— 請選擇部門 —</option>{DEPTS.map(d=><option key={d}>{d}</option>)}
