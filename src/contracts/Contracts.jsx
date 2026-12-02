@@ -21,6 +21,9 @@ export const S = {
 };
 const FORM = { dept_id: "", title: "", counterparty: "", starts_on: "", ends_on: "", summary: "", company_ids: [], seal_ids: [], kind: "非制式", seal_mode: "紙本", vendor_signed: false, copies: 1, is_final: true, file_name: "", file_sha256: "", marks: [], seams: [], party: null };
 const Field = ({ label, children }) => <label style={{ display: "block" }}><span style={S.lbl}>{label}</span>{children}</label>;
+// 永久合約：期間迄存 9999-12-31（資料庫照常檢查「期間迄要填」）
+export const FOREVER = "9999-12-31";
+const endText = (d) => d === FOREVER ? "永久" : (d || "");
 const Check = ({ label, checked, onChange }) => <label style={{ ...S.row, gap: 6, fontSize: 14, color: "#444", cursor: "pointer" }}><input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} />{label}</label>;
 const Pick = ({ label, value, options, onChange }) => (
   <Field label={label}><select aria-label={label} style={S.inp} value={value || ""} onChange={e => onChange(e.target.value)}><option value="">請選</option>{options.map(o => <option key={o}>{o}</option>)}</select></Field>
@@ -149,7 +152,10 @@ function Form({ supa, sealName, c, companies, seals, departments, myDept, estamp
           <label className="w2"><b>合約名稱</b><input value={v.title} onChange={e => set({ title: e.target.value })} /></label>
           <label className="w2"><b>對象</b><input value={v.counterparty} placeholder="公司或個人全名" onChange={e => set({ counterparty: e.target.value })} /></label>
           <label><b>期間起</b><input type="date" value={v.starts_on} onChange={e => set({ starts_on: e.target.value })} /></label>
-          <label><b>期間迄</b><input type="date" value={v.ends_on} onChange={e => set({ ends_on: e.target.value })} /></label>
+          {v.ends_on === FOREVER
+            ? <label><b>期間迄</b><input value="永久（沒有結束日期）" disabled /></label>
+            : <label><b>期間迄</b><input type="date" value={v.ends_on} onChange={e => set({ ends_on: e.target.value })} /></label>}
+          <label className="cf-check w4"><input type="checkbox" checked={v.ends_on === FOREVER} onChange={e => set({ ends_on: e.target.checked ? FOREVER : "" })} /><span>永久合約，沒有結束日期</span></label>
           {dates && <div className="cf-err w4">期間迄不能早於期間起</div>}
           <label className="w4"><b>摘要</b><textarea rows={3} value={v.summary} placeholder="合作內容、金額、付款條件等重點" onChange={e => set({ summary: e.target.value })} /></label>
         </div>
@@ -241,7 +247,7 @@ function Sign({ c, busy, seen, onAct }) {
           {!odd && <><Check label="加送財會" checked={k.send_finance} onChange={x => set({ send_finance: x })} /><Check label="加送董事長" checked={k.send_chairman} onChange={x => set({ send_chairman: x })} /></>}
         </>}
         {c.step === "contract_finance" && <Pick label="收付" value={k.kind} options={["付款", "收款", "略"]} onChange={x => set({ kind: x })} />}
-        {c.step === "contract_admin" && <><Check label={`確認合約期間：${c.starts_on} ～ ${c.ends_on}`} checked={k.period_ok} onChange={x => set({ period_ok: x })} />{odd && viol}</>}
+        {c.step === "contract_admin" && <><Check label={`確認合約期間：${c.starts_on} ～ ${endText(c.ends_on)}`} checked={k.period_ok} onChange={x => set({ period_ok: x })} />{odd && viol}</>}
         {c.step === "chairman" && viol}
         <Field label="意見（退回必填）"><textarea aria-label="意見" rows={2} style={{ ...S.inp, fontFamily: "inherit" }} value={comment} onChange={e => setComment(e.target.value)} /></Field>
       </div>
@@ -499,7 +505,7 @@ export default function Contracts({ supa, currentUser }) {
     const stamps = todo.filter(x => x.task === "stamp");
     const args = { p_id: c.id, p_rev: c.rev };
     const rows = [["歸檔流水號", c.archive_no], ["編號", c.contract_no || (c.status === "草稿" ? "送出後取號" : c.status === "作廢" ? "沒有取號" : FILES_URL ? "取號中⋯" : "取號中（登記表還沒接上）")], ["申請人", name(c.applicant_id)], ["部門", dept(c.dept_id)], ["公司", c.company_ids.map(company).join("、")],
-      ["對象", c.counterparty], ["期間", c.starts_on && `${c.starts_on} ～ ${c.ends_on || ""}`], ["類型", c.kind], ["用印方式", c.seal_mode], ["對方用印", c.party?.mode === "甲" ? `對方電子用印（${c.party.type}）` : c.party?.mode === "乙" ? "對方只收用印 PDF" : ""], ["對方名稱", c.party?.name], ["申請用章", c.seal_ids.map(sealName).join("、")], ["騎縫章", (c.seams || []).map(m => company(db.seals.find(x => x.id === m.seal_id)?.company_id)).join("、")], ["份數", c.copies],
+      ["對象", c.counterparty], ["期間", c.starts_on && `${c.starts_on} ～ ${endText(c.ends_on)}`], ["類型", c.kind], ["用印方式", c.seal_mode], ["對方用印", c.party?.mode === "甲" ? `對方電子用印（${c.party.type}）` : c.party?.mode === "乙" ? "對方只收用印 PDF" : ""], ["對方名稱", c.party?.name], ["申請用章", c.seal_ids.map(sealName).join("、")], ["騎縫章", (c.seams || []).map(m => company(db.seals.find(x => x.id === m.seal_id)?.company_id)).join("、")], ["份數", c.copies],
       ["對方先用印", c.vendor_signed ? "是" : "否"], ["合約檔", c.file_name], ["摘要", c.summary], ["歸檔位置", c.location]];
     const stamped = steps.some(x => x.round === c.round && x.action === "用印");
     const canEdit = mine && ["草稿", "退回"].includes(c.status);
