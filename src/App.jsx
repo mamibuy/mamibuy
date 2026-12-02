@@ -112,7 +112,14 @@ const LABOR_URL = "https://mamibuy.new-chimei.com/admin"; // 勞報系統
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "https://kyzyozfdjqlhpcxtzzfp.supabase.co";
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt5enlvemZkanFsaHBjeHR6emZwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3NjU5OTAsImV4cCI6MjA5MDM0MTk5MH0.CEiFol3JeQLJekoKOceJhJYbUlGsGuc0UDpOG78Ru3Y";
 // 信件連結（重設密碼／邀請）進來時網址帶 type=recovery|invite；要在 supabase-js 清掉網址前先記下
-const ARRIVED_FROM_EMAIL_LINK = /type=(recovery|invite)/.test(window.location.hash + window.location.search);
+// 新版信件用 ?token_hash=…&type=recovery|invite（網頁打開才驗證，信箱的連結掃描不會先把連結用掉）；舊版信件是 #access_token=…&type=recovery
+const URL_Q = new URLSearchParams(window.location.search), URL_H = new URLSearchParams(window.location.hash.slice(1));
+const EMAIL_TOKEN = URL_Q.get("token_hash") && /^(recovery|invite)$/.test(URL_Q.get("type") || "") ? { token_hash: URL_Q.get("token_hash"), type: URL_Q.get("type") } : null;
+// 連結過期或已經用過：Supabase 會把錯誤帶在網址上
+const LINK_ERROR = URL_H.get("error_code") || URL_Q.get("error_code") || (URL_H.get("error") || URL_Q.get("error") ? "error" : "");
+const LINK_ERROR_TEXT = "這個連結已經用過或過期了（每個連結只能用一次，1 小時內有效）。請填 Email 後按「忘記密碼？寄重設信」再寄一封。";
+let emailTokenTried = false; // 連結只能驗證一次（開發模式畫面會跑兩次）
+const ARRIVED_FROM_EMAIL_LINK = !!EMAIL_TOKEN || /type=(recovery|invite)/.test(window.location.hash + window.location.search);
 const supa = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 });
@@ -2800,7 +2807,12 @@ export default function App() {
   // ── 登入狀態：Supabase Auth session ─────────────────────────────────────
   useEffect(() => {
     // 從信件連結進來時網址會帶 type=recovery / invite
-    if (ARRIVED_FROM_EMAIL_LINK) setRecoveryMode(true);
+    if (ARRIVED_FROM_EMAIL_LINK && !LINK_ERROR) setRecoveryMode(true);
+    if (LINK_ERROR) { setRecoveryMode(false); setLoginError(LINK_ERROR_TEXT); window.history.replaceState(null, "", window.location.pathname); }
+    if (EMAIL_TOKEN && !emailTokenTried) { emailTokenTried = true; supa.auth.verifyOtp(EMAIL_TOKEN).then(({ error }) => {
+      window.history.replaceState(null, "", window.location.pathname); // 連結只能用一次，從網址拿掉
+      if (error) { setRecoveryMode(false); setLoginError(/expired|invalid/i.test(error.message) ? LINK_ERROR_TEXT : "連結無法使用：" + error.message); }
+    }); }
     supa.auth.getSession().then(({ data }) => setSession(data.session ?? null));
     const { data: sub } = supa.auth.onAuthStateChange((event, s) => {
       if (event === "PASSWORD_RECOVERY") setRecoveryMode(true);
