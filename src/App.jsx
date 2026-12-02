@@ -26,17 +26,25 @@ function GlobalStyles() {
       * { box-sizing: border-box; }
       body { margin: 0; -webkit-tap-highlight-color: transparent; }
 
-      /* 手機底部導覽列 */
       .sidebar-desktop { display: flex !important; }
-      .sidebar-mobile  { display: none  !important; }
-
-      /* 內容區在手機要為底部 tab bar 留空間 */
       .content-area { padding-bottom: 16px !important; }
+
+      /* 手機左側抽屜選單（桌機不顯示） */
+      .nav-burger { display: none !important; }
+      .nav-drawer { display: none; }
 
       @media (max-width: 768px) {
         .sidebar-desktop { display: none !important; }
-        .sidebar-mobile  { display: flex !important; }
-        .content-area    { padding: 14px 12px 110px !important; overflow-x: hidden; }
+        .content-area    { padding: 14px 12px 32px !important; overflow-x: hidden; }
+        .nav-burger      { display: flex !important; }
+        .navbar-themes   { display: none !important; }
+        .nav-drawer      { display: block; position: fixed; inset: 0; z-index: 200; pointer-events: none; }
+        .nav-drawer.open { pointer-events: auto; }
+        .nav-drawer-mask { position: absolute; inset: 0; background: rgba(0,0,0,0.35); opacity: 0; transition: opacity 0.2s; }
+        .nav-drawer.open .nav-drawer-mask { opacity: 1; }
+        .nav-drawer-panel { position: absolute; top: 0; bottom: 0; left: 0; width: min(280px, 82vw); background: #fff; display: flex; flex-direction: column;
+          transform: translateX(-100%); transition: transform 0.22s ease; box-shadow: 2px 0 16px rgba(0,0,0,0.12); }
+        .nav-drawer.open .nav-drawer-panel { transform: none; }
         .navbar-subtitle { display: none !important; }
         .navbar-pw-btn   { display: none !important; }
         .rwd-grid2       { grid-template-columns: 1fr !important; }
@@ -2435,6 +2443,7 @@ function UserManagement({ users, setUsers, currentUser }) {
 const DEPTS=["管理部","財務部","和和研","廣告業務部","社群部","設計部","資訊部","匯太","董事長室","網友自付運費","其他"];
 
 function HsinchuApp({ currentUser }) {
+  const THEME = THEMES.hsinchu.color; // 新竹頁的主色（原本沒定義，切到新竹頁會整頁空白）
   const [tab,setTab]=useState("apply");
   const [toast,setToast]=useState(null);
   const [applications,setApplications]=useState([]);
@@ -2757,6 +2766,7 @@ export default function App() {
   const [loginPwShow, setLoginPwShow] = useState(false);
   const [page, setPage] = useState("dashboard");
   // 左側選單分組的展開狀態（只記在這台瀏覽器）；沒記過的組，有目前頁面的才展開
+  const [drawer, setDrawer] = useState(false); // 手機左側抽屜選單
   const [navOpen, setNavOpen] = useState(() => { try { return JSON.parse(localStorage.getItem("navOpen")) || {}; } catch { return {}; } });
   const toggleNav = (id, open) => setNavOpen(o => { const n = { ...o, [id]: !open }; try { localStorage.setItem("navOpen", JSON.stringify(n)); } catch {} return n; });
   const [theme, setTheme] = useState("invoice");
@@ -3091,6 +3101,33 @@ export default function App() {
     {id:"contract",label:"合約",icon:"📑",items:["contracts"]},
     {id:"settings",label:"設定",icon:"⚙️",items:["vendors","users","contract-settings"]},
   ].map(g => ({ ...g, nav: navItems.filter(i => (g.items || []).includes(i.id)) })).filter(g => g.link || g.nav.length);
+  // 新竹頁沒有這些子頁：在新竹頁點選單項目時切回發票，也不標示目前頁
+  const curPage = theme==="hsinchu" ? null : page;
+  const navList = (go) => NAV_GROUPS.map(g=>{
+            const open = navOpen[g.id] ?? (g.link || g.nav.some(i=>i.id===curPage));
+            const here = !open && g.nav.some(i=>i.id===curPage);
+            return (
+              <div key={g.id} style={{marginBottom:2}}>
+                <button onClick={()=>toggleNav(g.id, open)} aria-expanded={open}
+                  style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"11px 20px",border:"none",background:"transparent",color:here?THEMES[theme].color:"#1a1a2e",fontWeight:700,cursor:"pointer",fontSize:14,borderLeft:here?`3px solid ${THEMES[theme].color}`:"3px solid transparent"}}>
+                  <span>{g.icon}</span>{g.label}
+                  <span style={{marginLeft:"auto",fontSize:10,color:"#aaa",transition:"transform 0.2s",transform:open?"rotate(90deg)":"none"}}>▶</span>
+                </button>
+                {open&&(g.link?(
+                  /* 另一個系統，開新分頁；用同一組帳密登入 */
+                  <a href={LABOR_URL} target="_blank" rel="noopener" title="在新分頁開啟勞報系統（用同一組帳密登入）" onClick={()=>setDrawer(false)}
+                    style={{display:"flex",alignItems:"center",gap:10,padding:"10px 20px 10px 46px",color:"#666",fontSize:14,textDecoration:"none",borderLeft:"3px solid transparent"}}>
+                    勞報系統<span style={{marginLeft:"auto",fontSize:12,color:"#aaa"}}>開新分頁</span>
+                  </a>
+                ):g.nav.map(item=>(
+                  <button key={item.id} onClick={()=>{ if(theme==="hsinchu") setTheme("invoice"); go(item.id); }}
+                    style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"10px 20px 10px 46px",border:"none",background:curPage===item.id?`${THEMES[theme].color}18`:"transparent",color:curPage===item.id?THEMES[theme].color:"#666",fontWeight:curPage===item.id?700:400,cursor:"pointer",fontSize:14,borderLeft:curPage===item.id?`3px solid ${THEMES[theme].color}`:"3px solid transparent"}}>
+                    {item.label}
+                  </button>
+                )))}
+              </div>
+            );
+  });
 
   return (
     <div style={{minHeight:"100vh",background:"#F5F6FA",fontFamily:"'Noto Sans TC','Microsoft JhengHei',sans-serif"}}>
@@ -3119,8 +3156,10 @@ export default function App() {
       )}
       <div style={{background:THEMES[theme].color,color:"#fff",padding:"0 16px",display:"flex",alignItems:"center",justifyContent:"space-between",height:56,position:"sticky",top:0,zIndex:100}}>
         <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <button className="nav-burger" aria-label="開啟選單" onClick={()=>setDrawer(true)}
+            style={{background:"#ffffff33",color:"#fff",border:"none",borderRadius:8,width:36,height:36,fontSize:18,lineHeight:1,cursor:"pointer",alignItems:"center",justifyContent:"center"}}>☰</button>
           <span style={{fontSize:18,fontWeight:900,letterSpacing:-0.5,color:"#fff"}}>媽咪拜</span>
-          <div style={{display:"flex",gap:4,marginLeft:8}}>
+          <div className="navbar-themes" style={{display:"flex",gap:4,marginLeft:8}}>
             {Object.values(THEMES).map(t=>(
               <button key={t.id} onClick={()=>{setTheme(t.id);setPage(defaultPageFor(currentUser.role));}}
                 style={{padding:"3px 10px",borderRadius:20,border:"none",cursor:"pointer",fontSize:12,fontWeight:600,background:theme===t.id?"#fff":"#ffffff33",color:theme===t.id?THEMES[theme].color:"#fff",transition:"all 0.2s"}}>
@@ -3141,31 +3180,7 @@ export default function App() {
           <div style={{padding:"8px 20px 12px",fontSize:11,color:"#aaa",fontWeight:600,borderBottom:"1px solid #F5F5F5",marginBottom:4}}>
             {THEMES[theme].icon} {THEMES[theme].label}
           </div>
-          {NAV_GROUPS.map(g=>{
-            const open = navOpen[g.id] ?? (g.link || g.nav.some(i=>i.id===page));
-            const here = !open && g.nav.some(i=>i.id===page);
-            return (
-              <div key={g.id} style={{marginBottom:2}}>
-                <button onClick={()=>toggleNav(g.id, open)} aria-expanded={open}
-                  style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"11px 20px",border:"none",background:"transparent",color:here?THEMES[theme].color:"#1a1a2e",fontWeight:700,cursor:"pointer",fontSize:14,borderLeft:here?`3px solid ${THEMES[theme].color}`:"3px solid transparent"}}>
-                  <span>{g.icon}</span>{g.label}
-                  <span style={{marginLeft:"auto",fontSize:10,color:"#aaa",transition:"transform 0.2s",transform:open?"rotate(90deg)":"none"}}>▶</span>
-                </button>
-                {open&&(g.link?(
-                  /* 另一個系統，開新分頁；用同一組帳密登入 */
-                  <a href={LABOR_URL} target="_blank" rel="noopener" title="在新分頁開啟勞報系統（用同一組帳密登入）"
-                    style={{display:"flex",alignItems:"center",gap:10,padding:"10px 20px 10px 46px",color:"#666",fontSize:14,textDecoration:"none",borderLeft:"3px solid transparent"}}>
-                    勞報系統<span style={{marginLeft:"auto",fontSize:12,color:"#aaa"}}>開新分頁</span>
-                  </a>
-                ):g.nav.map(item=>(
-                  <button key={item.id} onClick={()=>setPage(item.id)}
-                    style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"10px 20px 10px 46px",border:"none",background:page===item.id?`${THEMES[theme].color}18`:"transparent",color:page===item.id?THEMES[theme].color:"#666",fontWeight:page===item.id?700:400,cursor:"pointer",fontSize:14,borderLeft:page===item.id?`3px solid ${THEMES[theme].color}`:"3px solid transparent"}}>
-                    {item.label}
-                  </button>
-                )))}
-              </div>
-            );
-          })}
+          {navList(setPage)}
         </div>
         <div className="content-area" style={{flex:1,padding:24,overflowY:"auto"}}>
           {theme==="hsinchu"?(
@@ -3184,28 +3199,26 @@ export default function App() {
           )}
         </div>
       </div>
-      <div className="sidebar-mobile" style={{position:"fixed",bottom:0,left:0,right:0,zIndex:99,background:"#fff",borderTop:"1px solid #F0F0F0",flexDirection:"column",paddingBottom:"env(safe-area-inset-bottom,0px)",boxShadow:"0 -2px 12px rgba(0,0,0,0.06)"}}>
-        <div style={{display:"flex",borderBottom:"1px solid #F0F0F0"}}>
-          {Object.values(THEMES).map(t=>(
-            <button key={t.id} onClick={()=>{setTheme(t.id);setPage(defaultPageFor(currentUser.role));}}
-              style={{flex:1,padding:"6px 4px",border:"none",cursor:"pointer",fontSize:11,fontWeight:600,background:theme===t.id?`${t.color}18`:"#fff",color:theme===t.id?t.color:"#aaa",borderBottom:theme===t.id?`2px solid ${t.color}`:"2px solid transparent"}}>
-              {t.icon} {t.label}
-            </button>
-          ))}
-          <a href={LABOR_URL} target="_blank" rel="noopener" style={{flex:1,padding:"6px 4px",fontSize:11,fontWeight:600,textAlign:"center",color:"#aaa",textDecoration:"none",borderBottom:"2px solid transparent"}}>📝 勞報</a>
-        </div>
-        <div style={{display:"flex",justifyContent:"space-around",alignItems:"center",padding:"6px 0"}}>
-          {navItems.map(item=>(
-            <button key={item.id} onClick={()=>setPage(item.id)}
-              style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:2,border:"none",background:"none",cursor:"pointer",padding:"4px 2px",color:page===item.id?THEMES[theme].color:"#aaa"}}>
-              <span style={{fontSize:18}}>{item.icon}</span>
-              <span style={{fontSize:10,fontWeight:page===item.id?700:400}}>{item.label}</span>
-            </button>
-          ))}
-          <button onClick={()=>{setMyPwModal(true);setMyPw("");setMyPwShow(false);}}
-            style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:2,border:"none",background:"none",cursor:"pointer",padding:"4px 2px",color:"#aaa"}}>
-            <span style={{fontSize:18}}>🔑</span>
-            <span style={{fontSize:10}}>密碼</span>
+      {/* 手機：選單平時收在左側，點左上角 ☰ 才滑出來 */}
+      <div className={drawer?"nav-drawer open":"nav-drawer"} aria-hidden={!drawer}>
+        <div className="nav-drawer-mask" onClick={()=>setDrawer(false)}/>
+        <div className="nav-drawer-panel" role="dialog" aria-label="選單">
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 12px 0 20px",height:56,background:THEMES[theme].color,color:"#fff"}}>
+            <b style={{fontSize:17}}>媽咪拜</b>
+            <button aria-label="關閉選單" onClick={()=>setDrawer(false)} style={{background:"#ffffff33",color:"#fff",border:"none",borderRadius:8,width:36,height:36,fontSize:18,cursor:"pointer"}}>✕</button>
+          </div>
+          <div style={{display:"flex",gap:6,padding:"12px 16px",borderBottom:"1px solid #F5F5F5"}}>
+            {Object.values(THEMES).map(t=>(
+              <button key={t.id} onClick={()=>{setTheme(t.id);setPage(defaultPageFor(currentUser.role));setDrawer(false);}}
+                style={{flex:1,padding:"7px 4px",borderRadius:20,border:`1px solid ${theme===t.id?t.color:"#eee"}`,cursor:"pointer",fontSize:12,fontWeight:600,background:theme===t.id?`${t.color}18`:"#fff",color:theme===t.id?t.color:"#888"}}>
+                {t.icon} {t.label}
+              </button>
+            ))}
+          </div>
+          <div style={{flex:1,overflowY:"auto",padding:"8px 0"}}>{navList(id=>{setPage(id);setDrawer(false);})}</div>
+          <button onClick={()=>{setDrawer(false);setMyPwModal(true);setMyPw("");setMyPwShow(false);}}
+            style={{display:"flex",alignItems:"center",gap:10,padding:"14px 20px",paddingBottom:"calc(14px + env(safe-area-inset-bottom,0px))",border:"none",borderTop:"1px solid #F0F0F0",background:"#fff",color:"#666",fontSize:14,cursor:"pointer",textAlign:"left"}}>
+            <span>🔑</span>變更我的密碼
           </button>
         </div>
       </div>
