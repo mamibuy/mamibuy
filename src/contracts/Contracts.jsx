@@ -518,6 +518,8 @@ export default function Contracts({ supa, currentUser }) {
       ["對方先用印", c.vendor_signed ? "是" : "否"], ["合約檔", c.file_name], ["摘要", c.summary], ["歸檔位置", c.location]];
     const stamped = steps.some(x => x.round === c.round && x.action === "用印");
     const canEdit = mine && ["草稿", "退回"].includes(c.status);
+    // 撤回：申請人送出後、還沒蓋任何章前，自己拉回來改（回到「退回」狀態）
+    const canWithdraw = mine && ["簽核中", "律師審閱中", "待用印"].includes(c.status) && !stamped;
     // 注銷：蓋過章但不要了（還沒蓋章用作廢；已歸檔不能注銷）
     const canRevoke = (mine || db.isAdm) && (["待廠商用印", "待歸檔"].includes(c.status) || (c.status === "待用印" && steps.some(x => x.action === "用印")));
     const revoked = c.status === "已注銷" && [...steps].reverse().find(x => x.action === "注銷");
@@ -570,8 +572,9 @@ export default function Contracts({ supa, currentUser }) {
             <button style={{ ...S.btn2, color: "#C33", borderColor: "#E8B4B4" }} disabled={busy} onClick={() => { if (!confirm("注銷後這份合約就不會歸檔，對方的連結也會失效，不能復原。確定要注銷？")) return; const t = prompt("注銷原因（例如：測試、內容簽錯、對方取消合作）"); if (t?.trim()) call("contract_finish", { ...args, p_action: "注銷", p_text: t }); }}>注銷合約</button>
             <p style={{ ...S.hint, margin: "6px 0 0" }}>已經蓋章但不要了（測試、簽錯、對方取消）才用。合約編號和流水號會保留，登記表標「已注銷」。</p>
           </div>}
-          {(canEdit || canVoid) && <div style={{ ...S.row, marginTop: 16 }}>
+          {(canEdit || canVoid || canWithdraw) && <div style={{ ...S.row, marginTop: 16 }}>
             {canEdit && <button style={S.btn} disabled={busy} onClick={() => go({ name: "form", contract: c })}>修改／送出</button>}
+            {canWithdraw && <button style={S.btn2} disabled={busy} onClick={() => confirm("撤回後簽核會停下來，合約回到你這裡修改，改完要重新送出。確定撤回？") && call("contract_withdraw", { ...args, p_text: null })}>撤回修改</button>}
             <button style={{ ...S.btn2, color: "#C33" }} disabled={busy} hidden={!canVoid} onClick={() => { const t = prompt("作廢原因"); if (t?.trim()) call("contract_finish", { ...args, p_action: "作廢", p_text: t }); }}>作廢</button>
           </div>}
         </div>
