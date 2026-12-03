@@ -266,6 +266,31 @@ const toUntax = (n) => Math.round(n / 1.05);
 
 // ─── COMPONENTS ───────────────────────────────────────────────────────────────
 
+// 專案進度：三個固定間距的圓點（申請中 → 發票開立 → 款項收取），短線相連；做到的點實心上色、目前這一步外加一圈，還沒到的空心
+const STEPS = ["申請中", "發票開立", "款項收取"];
+function StepDots({ status, color }) {
+  const done = status === "已付款" || status === "關係人沖帳" ? 3 : ["已開立", "到期未付款"].includes(status) ? 2 : status === "申請中" ? 1 : 0;
+  const GAP = 64;                                                    // 點和點的固定距離
+  return (
+    <div style={{ display: "flex", alignItems: "flex-start", flex: "0 0 auto" }}>
+      {STEPS.map((label, i) => {
+        const on = i < done, cur = i === done - 1 && done < 3;
+        return (
+          <Fragment key={label}>
+            {i > 0 && <div style={{ width: GAP - 14, height: 2, marginTop: 6, background: i < done ? color : "#E3E3E3" }} />}
+            <div style={{ width: 14, display: "flex", flexDirection: "column", alignItems: "center" }}>
+              <div style={{ width: 14, height: 14, borderRadius: "50%", boxSizing: "border-box",
+                background: on ? color : "#fff", border: `2px solid ${on ? color : "#D5D5D5"}`,
+                boxShadow: cur ? `0 0 0 4px ${color}26` : "none" }} />
+              <span style={{ fontSize: 11, marginTop: 6, whiteSpace: "nowrap", color: on ? "#555" : "#B5B5B5", fontWeight: cur ? 600 : 400 }}>{label}</span>
+            </div>
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
 function Badge({ status }) {
   const c = STATUS_COLOR[status] || { bg: "#eee", text: "#333", dot: "#999" };
   return (
@@ -765,36 +790,28 @@ function Dashboard({ projects, currentUser }) {
         {filtered.length > 0 && openList.length === 0 && <div style={{ color: "#2E7D32", textAlign: "center", padding: "16px 0 24px", fontSize: 14 }}>✅ 沒有待追的款項</div>}
         {[...openList, ...(showClosed ? closedList : [])].map((p, idx) => {
           const es = p._effectiveStatus;
-          const pct = es === "已付款" ? 100 : es === "關係人沖帳" ? 100 : es === "到期未付款" ? 66 : es === "已開立" ? 66 : es === "申請中" ? 33 : 10;
           const colors = { "申請中": "#FF9800", "已開立": "#2196F3", "到期未付款": "#DC3545", "已付款": "#28A745", "關係人沖帳": "#9C27B0" };
           return (
             <Fragment key={p.id}>
             {idx === openList.length && <ClosedToggle />}
-            <div style={{ marginBottom: 20, paddingBottom: 20, borderBottom: "1px solid #F0F0F0", ...(isClosed(p) ? { opacity: 0.7 } : {}) }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 10 }}>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <span style={{ fontWeight: 600, color: "#1a1a2e" }}>{p.title}</span>
-                  <span style={{ marginLeft: 10, fontSize: 12, color: "#888" }}>
-                    {p.company} · {p.applicant} · {p.invoiceDate}
-                    {p.payMethod === "關係人沖帳" ? (
-                      <span style={{ color: "#9C27B0", marginLeft: 6 }}>（預計收款：關係人沖帳）</span>
-                    ) : p.expectedPayDate && (
-                      <span style={{ color: es === "到期未付款" ? "#DC3545" : "#aaa", marginLeft: 6 }}>
-                        （預計收款：{p.expectedPayDate}）
-                      </span>
-                    )}
-                  </span>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                  <span style={{ fontWeight: 700, color: "#1a1a2e" }}>{fmt(p.taxAmount)}</span>
-                  <Badge status={es} />
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px 20px", padding: "14px 0", borderBottom: "1px solid #F0F0F0", ...(isClosed(p) ? { opacity: 0.7 } : {}) }}>
+              <div style={{ minWidth: 0, flex: "1 1 320px" }}>
+                <div style={{ fontWeight: 600, color: "#1a1a2e" }}>{p.title}</div>
+                <div style={{ fontSize: 12, color: "#888", marginTop: 2 }}>
+                  {p.company} · {p.applicant} · {p.invoiceDate}
+                  {p.payMethod === "關係人沖帳" ? (
+                    <span style={{ color: "#9C27B0", marginLeft: 6 }}>（預計收款：關係人沖帳）</span>
+                  ) : p.expectedPayDate && (
+                    <span style={{ color: es === "到期未付款" ? "#DC3545" : "#aaa", marginLeft: 6 }}>
+                      （預計收款：{p.expectedPayDate}）
+                    </span>
+                  )}
                 </div>
               </div>
-              <div style={{ background: "#F0F0F0", borderRadius: 100, height: 8, overflow: "hidden" }}>
-                <div style={{ width: `${pct}%`, height: "100%", background: colors[es] || "#888", borderRadius: 100, transition: "width 0.5s" }} />
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4, fontSize: 11, color: "#AAA" }}>
-                <span>申請中</span><span>發票開立</span><span>款項收取</span>
+              <StepDots status={es} color={colors[es] || "#888"} />
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 12, flex: "0 0 auto", minWidth: 190 }}>
+                <span style={{ fontWeight: 700, color: "#1a1a2e" }}>{fmt(p.taxAmount)}</span>
+                <Badge status={es} />
               </div>
             </div>
             </Fragment>
