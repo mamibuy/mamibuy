@@ -2,6 +2,7 @@ import { Fragment, useState, useMemo, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
 import ContractSettings from "./contracts/ContractSettings.jsx";
 import Contracts from "./contracts/Contracts.jsx";
+import Labor from "./labor/Labor.jsx";
 import Docs from "./contracts/Docs.jsx";
 import ContractSearch from "./contracts/ContractSearch.jsx";
 
@@ -243,11 +244,11 @@ const ITEMS_CATALOG = [
 let COMPANIES = ["紳太","匯太","和和研"]; // 登入後改用資料庫 companies 表；讀不到就用這份
 const ROLES = {applicant:"申請者",manager:"公司主管",finance:"財務部",admin:"管理員",clerk:"行政"};
 const ROLE_PERMS = {
-  applicant: ["invoice-form","projects","contracts"],
-  clerk:     ["invoice-form","projects","contracts"],
-  manager:   ["dashboard","invoice-form","projects","vendors","contracts"],
-  finance:   ["dashboard","invoice-form","projects","csv","contracts"],
-  admin:     ["dashboard","invoice-form","projects","vendors","csv","users","contracts","contract-settings"],
+  applicant: ["invoice-form","projects","contracts","labor","labor-projects"],
+  clerk:     ["invoice-form","projects","contracts","labor","labor-projects"],
+  manager:   ["dashboard","invoice-form","projects","vendors","contracts","labor","labor-projects"],
+  finance:   ["dashboard","invoice-form","projects","csv","contracts","labor","labor-projects"],
+  admin:     ["dashboard","invoice-form","projects","vendors","csv","users","contracts","contract-settings","labor","labor-projects","labor-settings"],
 };
 const STAFF_PAGES = ["docs", "contract-search"];
 const defaultPageFor = (role) => ROLE_PERMS[role]?.includes("dashboard") ? "dashboard" : (ROLE_PERMS[role]?.[0] || "dashboard");
@@ -3198,14 +3199,16 @@ export default function App() {
     {id:"csv",label:"銀行對賬",icon:"🏦"},{id:"users",label:"帳號管理",icon:"👥"},
     // 合約用印開給所有角色，看得到哪些合約由資料庫決定；合約設定只有 admin
     {id:"contracts",label:"合約用印",icon:"📑"},{id:"docs",label:"歸檔公文函",icon:"📨"},{id:"contract-search",label:"合約查詢",icon:"🔎"},{id:"contract-settings",label:"合約設定",icon:"🔏"},
+    // 勞報：畫面在這裡，資料、轉 PDF、寄信在 mini 上的勞報後端；非管理員只看得到自己開的（後端判斷）
+    {id:"labor",label:"勞報",icon:"📝"},{id:"labor-projects",label:"勞報專案",icon:"🗂️"},{id:"labor-settings",label:"勞報設定",icon:"🧮"},
   ];
   const navItems = ALL_NAV.filter(item => canAccess(item.id));
-  // 桌機左側選單：四大類，項目收在裡面；勞報是另一個系統，開新分頁
+  // 桌機左側選單：四大類，項目收在裡面
   const NAV_GROUPS = [
     {id:"invoice",label:"發票",icon:"🧾",items:["dashboard","invoice-form","projects","csv"]},
-    {id:"labor",label:"勞報",icon:"📝",link:true},
+    {id:"labor",label:"勞報",icon:"📝",items:["labor","labor-projects"]},
     {id:"contract",label:"合約",icon:"📑",items:["contracts","docs","contract-search"]},
-    {id:"settings",label:"設定",icon:"⚙️",items:["vendors","users","contract-settings"]},
+    {id:"settings",label:"設定",icon:"⚙️",items:["vendors","users","contract-settings","labor-settings"]},
   ].map(g => ({ ...g, nav: navItems.filter(i => (g.items || []).includes(i.id)) })).filter(g => g.link || g.nav.length);
   // 新竹頁沒有這些子頁：在新竹頁點選單項目時切回發票，也不標示目前頁
   const curPage = theme==="hsinchu" ? null : page;
@@ -3300,6 +3303,7 @@ export default function App() {
               {page==="csv"          &&canAccess("csv")         &&<CSVReconcile projects={projectsWithStatus} vendors={vendors} setProjects={setProjectsWithDb}/>}
               {page==="users"        &&canAccess("users")       &&<UserManagement users={users} setUsers={setUsers} currentUser={currentUser}/>}
               {page==="contracts"&&canAccess("contracts")&&<Contracts supa={supa} currentUser={currentUser}/>}
+              {page.startsWith("labor")&&canAccess(page)&&<Labor supa={supa} page={page}/>}
               {page==="docs"&&canAccess("docs")&&<Docs supa={supa}/>}
               {page==="contract-search"&&canAccess("contract-search")&&<ContractSearch supa={supa}/>}
               {page==="contract-settings"&&canAccess("contract-settings")&&<ContractSettings supa={supa} users={users}/>}
