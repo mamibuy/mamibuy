@@ -13,7 +13,7 @@ const Field = ({ label, children, wide }) => <label style={{ display: "block", g
 const mask = (id) => (id ? id.slice(0, 3) + "*****" + id.slice(-2) : "");
 const projName = (p) => (p ? [p.code, p.name].filter(Boolean).join(" ") : "");
 
-// 側邊欄：新增勞報（page=labor，直接開表單）、勞報專案（page=labor-projects，總覽列表）
+// 側邊欄：新增勞報（page=labor，直接開表單）、勞報總覽（page=labor-projects，總覽列表）
 const startView = (page) => ({ name: page === "labor" ? "form" : "list", report: null });
 export default function Labor({ supa, page, nav }) {
   const [boot, setBoot] = useState(null), [err, setErr] = useState("");
@@ -23,7 +23,7 @@ export default function Labor({ supa, page, nav }) {
   }, [supa]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setView(startView(page)); }, [page]);
-  // 回列表一律回「勞報專案」那頁，側邊欄才會亮對的那一格
+  // 回列表一律回「勞報總覽」那頁，側邊欄才會亮對的那一格
   const go = useCallback((v) => (v.name === "list" && page !== "labor-projects" && nav ? nav("labor-projects") : setView(v)), [page, nav]);
   if (err) return <div style={S.card}><h3 style={S.h3}>勞報系統暫時連不上</h3><p style={S.hint}>{err}</p><button style={S.btn2} onClick={load}>重試</button></div>;
   if (!boot) return <div style={S.card}><p style={S.hint}>載入中⋯</p></div>;
@@ -63,7 +63,7 @@ function List({ supa, boot, go }) {
   return (
     <div>
       <div style={{ ...S.row, justifyContent: "space-between", marginBottom: 12 }}>
-        <h2 style={{ ...S.h2, margin: 0 }}>🗂️ 勞報專案</h2>
+        <h2 style={{ ...S.h2, margin: 0 }}>🗂️ 勞報總覽</h2>
         <button style={S.btn} onClick={() => go({ name: "form", report: null })}>＋ 新增勞報</button>
       </div>
       <div style={{ ...S.grid, gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))" }}>
@@ -139,8 +139,7 @@ function Form({ supa, boot, go, reload, report }) {
   const set = (o) => setV(x => ({ ...x, ...o }));
   // 部門用選的：部門存檔 Email 從設定帶入（自己改過就不動）
   const pickDept = (dep) => set({ department: dep, ...(!deptTouched && boot.deptEmails[dep] ? { deptEmail: boot.deptEmails[dep] } : {}) });
-  // 專案名稱用打的：打到這個部門用過的專案名，負責人 Email 帶上次用的。兩個 Email 互不影響
-  const known = boot.projects.filter(p => !p.archived && p.department === v.department);
+  // 專案名稱直接打字（不給下拉選單）；打到這個部門用過的專案名，負責人 Email 帶上次用的。兩個 Email 互不影響
   const typeProject = (name) => {
     const p = boot.projects.find(x => x.department === v.department && x.name === name.trim()), o = { projectName: name };
     if (p && !pmTouched && boot.pmEmails[p.id]) o.pmEmail = boot.pmEmails[p.id];
@@ -172,8 +171,7 @@ function Form({ supa, boot, go, reload, report }) {
             {[...new Set([...boot.companies, v.company].filter(Boolean))].map(c => <option key={c}>{c}</option>)}</select></Field>
           <Field label="所屬部門"><select aria-label="所屬部門" style={S.inp} value={v.department} onChange={e => pickDept(e.target.value)} required>
             <option value="">請選擇</option>{[...new Set([...boot.departments, v.department].filter(Boolean))].map(x => <option key={x}>{x}</option>)}</select></Field>
-          <Field label="專案名稱（直接輸入，會出現這個部門用過的名稱）"><input aria-label="專案名稱" list="labor-projects" autoComplete="off" style={S.inp} value={v.projectName} onChange={e => typeProject(e.target.value)} required placeholder="例 人資顧問費" />
-            <datalist id="labor-projects">{known.map(p => <option key={p.id} value={p.name} />)}</datalist></Field>
+          <Field label="專案名稱"><input aria-label="專案名稱" autoComplete="off" style={S.inp} value={v.projectName} onChange={e => typeProject(e.target.value)} required placeholder="例 人資顧問費" /></Field>
         </div>
         <div style={S.grid}>
           <Field label="專案負責人 Email（簽好的 PDF 副本給他）"><input type="email" name="labor-pm" autoComplete="off" style={S.inp} value={v.pmEmail} onChange={e => { setPmTouched(true); set({ pmEmail: e.target.value }); }} required /></Field>
