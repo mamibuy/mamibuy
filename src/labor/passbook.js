@@ -33,6 +33,7 @@ export function comparePassbook(text, { bankName, account, name }) {
   return {
     bank: k ? t.includes(k) || (k.length > 2 && t.includes(k.slice(0, 2))) : null,
     account: acc.length >= 6 ? d.includes(acc) || d.includes(acc.replace(/^0+/, "")) : null,
-    name: nm ? t.includes(nm) || (nm.length >= 3 && t.includes(nm.slice(1))) : null,
+    // 戶名：存摺多是點陣字，免費辨識常讀不出來 → 讀到才打勾，讀不到只提醒自己核對，不判「對不上」（2026-12-04 台新存摺實測）
+    name: nm && (t.includes(nm) || (nm.length >= 3 && t.includes(nm.slice(1)))) ? true : null,
   };
 }

@@ -383,7 +383,7 @@ function Passbook({ supa, boot, r, onSaved }) {
   const d = r.data, c = d.passbookCheck, url = useBlobUrl(supa, d.passbookFile);
   const [state, setState] = useState(""), [busy, setBusy] = useState(false);
   const fields = { bankName: boot.banks.find(b => b.code === d.bankCode)?.name, account: d.account, name: d.accountName || d.name };
-  const mark = (ok, label) => ok === true ? <span style={{ color: "#15803D" }}>✓ {label}</span> : ok === false ? <span style={{ color: "#C33" }}>✗ {label}對不上</span> : <span style={{ color: "#999" }}>－ {label}沒讀到</span>;
+  const mark = (ok, label) => ok === true ? <span style={{ color: "#15803D" }}>✓ {label}</span> : ok === false ? <span style={{ color: "#C33" }}>✗ {label}對不上</span> : <span style={{ color: "#999" }}>－ {label === "戶名" ? "戶名請自己核對" : `${label}沒讀到`}</span>;
   const check = async (blob) => { const text = await readPassbook(blob, (p) => setState(`正在這台電腦上辨識存摺⋯ ${p}%`)); return { ...comparePassbook(text, fields), text: text.slice(0, 600) }; };
   const recheck = async () => {
     setBusy(true); setState("正在這台電腦上辨識存摺（照片不會送到辨識服務）⋯");
