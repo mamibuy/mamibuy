@@ -139,8 +139,7 @@ function Form({ supa, boot, go, reload, report }) {
   const set = (o) => setV(x => ({ ...x, ...o }));
   // 部門用選的：部門存檔 Email 從設定帶入（自己改過就不動）
   const pickDept = (dep) => set({ department: dep, ...(!deptTouched && boot.deptEmails[dep] ? { deptEmail: boot.deptEmails[dep] } : {}) });
-  // 專案名稱用打的：打到這個部門用過的專案名，負責人 Email 帶上次用的。兩個 Email 互不影響
-  const known = boot.projects.filter(p => !p.archived && p.department === v.department);
+  // 專案名稱直接打字（不給下拉選單）；打到這個部門用過的專案名，負責人 Email 帶上次用的。兩個 Email 互不影響
   const typeProject = (name) => {
     const p = boot.projects.find(x => x.department === v.department && x.name === name.trim()), o = { projectName: name };
     if (p && !pmTouched && boot.pmEmails[p.id]) o.pmEmail = boot.pmEmails[p.id];
@@ -172,8 +171,7 @@ function Form({ supa, boot, go, reload, report }) {
             {[...new Set([...boot.companies, v.company].filter(Boolean))].map(c => <option key={c}>{c}</option>)}</select></Field>
           <Field label="所屬部門"><select aria-label="所屬部門" style={S.inp} value={v.department} onChange={e => pickDept(e.target.value)} required>
             <option value="">請選擇</option>{[...new Set([...boot.departments, v.department].filter(Boolean))].map(x => <option key={x}>{x}</option>)}</select></Field>
-          <Field label="專案名稱（直接輸入，會出現這個部門用過的名稱）"><input aria-label="專案名稱" list="labor-projects" autoComplete="off" style={S.inp} value={v.projectName} onChange={e => typeProject(e.target.value)} required placeholder="例 人資顧問費" />
-            <datalist id="labor-projects">{known.map(p => <option key={p.id} value={p.name} />)}</datalist></Field>
+          <Field label="專案名稱"><input aria-label="專案名稱" autoComplete="off" style={S.inp} value={v.projectName} onChange={e => typeProject(e.target.value)} required placeholder="例 人資顧問費" /></Field>
         </div>
         <div style={S.grid}>
           <Field label="專案負責人 Email（簽好的 PDF 副本給他）"><input type="email" name="labor-pm" autoComplete="off" style={S.inp} value={v.pmEmail} onChange={e => { setPmTouched(true); set({ pmEmail: e.target.value }); }} required /></Field>
