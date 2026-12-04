@@ -60,6 +60,19 @@ function List({ supa, boot, go }) {
       setMsg(`✅ ${r.json.count} 張改成「${r.json.label}」`); setPick([]); load();
     } catch (e) { setMsg("❌ " + e.message); } finally { setBusy(false); }
   };
+  // 勾選的勞報各複製一張新案（內容＋勞方附件都帶過去，對方只要簽名）
+  const dupPicked = async () => {
+    if (!pick.length) return setMsg("請先勾選勞報");
+    const nos = rows.filter(r => pick.includes(r.id)).map(r => r.report_no);
+    if (!confirm(`複製 ${nos.join("、")} 各開一張新勞報？\n內容和勞方上傳的附件都會帶過去，對方只要重新簽名。`)) return;
+    setBusy(true); setMsg("");
+    try {
+      const made = [];
+      for (const id of pick) made.push((await api.send(supa, `/reports/${id}/duplicate`, { count: 1, withPayee: true })).id);
+      if (made.length === 1) return go({ name: "view", id: made[0] });
+      setMsg(`✅ 已複製 ${made.length} 張，打開每張把填寫連結傳給對方簽名`); setPick([]); load();
+    } catch (e) { setMsg("❌ " + e.message); } finally { setBusy(false); }
+  };
   return (
     <div>
       <div style={{ ...S.row, justifyContent: "space-between", marginBottom: 12 }}>
@@ -87,6 +100,7 @@ function List({ supa, boot, go }) {
         {pick.length > 0 && <div style={{ ...S.row, background: "#F7F7FA", borderRadius: 10, padding: 10, marginBottom: 10 }}>
           <span style={{ fontSize: 13, color: "#444" }}>已勾 {pick.length} 張</span>
           {boot.isAdmin && <><button style={S.btn} disabled={busy} onClick={() => batch("remit-xlsx")}>匯款檔 Excel</button><button style={S.btn2} disabled={busy} onClick={() => batch("remit-csv")}>匯款檔 CSV</button></>}
+          <button style={S.btn2} disabled={busy} onClick={dupPicked}>複製開新案</button>
           <button style={S.btn2} disabled={busy} onClick={() => batch("pdf-zip")}>簽好的 PDF</button>
           <button style={S.btn2} disabled={busy} onClick={() => batch("docx-zip")}>Word 打包</button>
           {boot.isAdmin && <select aria-label="批次改狀態" style={{ ...S.inp, width: 150 }} value="" onChange={e => e.target.value && confirm(`勾選的 ${pick.length} 張改成「${boot.status.find(s => s.value === e.target.value).label}」？`) && batch(`status-${e.target.value}`)}>
@@ -242,10 +256,10 @@ function Detail({ supa, boot, go, id }) {
   const act = async (fn, ok) => { setBusy(true); setMsg(""); try { const x = await fn(); if (x?.id === r.id) setR(x); if (ok) setMsg("✅ " + ok); } catch (e) { setMsg("❌ " + e.message); } finally { setBusy(false); } };
   const dl = (path) => act(async () => save(await api.file(supa, path)));
   const copy = async () => { await navigator.clipboard.writeText(r.link); setCopied(true); setTimeout(() => setCopied(false), 2000); };
+  // 複製開新案：公司、專案、金額、勞方資料、證件、存摺、附件全部帶過去，勞方打開連結只要簽名
   const dup = () => {
-    const n = Number(prompt("複製幾張？（相同公司、專案、金額、Email；勞方要重新填寫簽名）", "1")); if (!n) return;
-    const withPayee = confirm("連同這位領款人的資料一起複製嗎？\n按「確定」＝連同領款人（同一個人做多次）\n按「取消」＝只複製規格（換人）");
-    act(async () => { const x = await api.send(supa, `/reports/${r.id}/duplicate`, { count: n, withPayee }); go(n > 1 ? { name: "list" } : { name: "view", id: x.id }); });
+    if (!confirm(`複製 ${r.report_no} 開一張新勞報？\n內容和勞方上傳的附件都會帶過去，對方只要重新簽名。`)) return;
+    act(async () => { const x = await api.send(supa, `/reports/${r.id}/duplicate`, { count: 1, withPayee: true }); go({ name: "view", id: x.id }); });
   };
   const rows = [["公司", d.company], ["部門", p?.department], ["專案", projName(p)], ["專案負責人 Email", d.pmEmail], ["部門存檔 Email", d.deptEmail], ["預計付款日期", d.payDate], ["所得類別", boot.incomeTypes.find(t => t.value === d.incomeType)?.label], ["內部備註", d.note], ["開單人", d.createdBy?.name]];
   const payee = [["Email", d.email], ["國籍身分", boot.nationalities.find(n => n.value === d.nationality)?.label], ["姓名", d.name], ["身分證(護照)號", mask(d.idNo)], ["出生日期", d.birth], ["手機", d.phone], ["戶籍地址", d.regAddr], ["通訊地址", d.mailSame ? "同戶籍" : d.mailAddr], ["銀行", d.bankCode && `${d.bankCode} ${bank}`], ["分行", d.bankBranch], ["帳號", d.account], ["戶名", d.accountName || (d.name ? `${d.name}（同姓名）` : "")], ["簽名日期", d.signDate]];
