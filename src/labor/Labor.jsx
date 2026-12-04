@@ -5,8 +5,19 @@ import { S } from "../contracts/Contracts.jsx";
 
 // 勞報：資料與轉 PDF、寄信、套印 Word 都在 mini 上的勞報後端（mamibuy-sign），這頁只負責畫面。
 // 公司端只填公司、專案、金額、兩個 Email；勞方用填寫連結自己填個資、身分證、存摺封面、簽名。
-const ST_COLOR = { draft: "#777", waiting: "#B45309", signed: "#1D4ED8", paid: "#15803D" };
-const ST_BG = { draft: "#F1F1F3", waiting: "#FEF3E2", signed: "#E6EDFD", paid: "#DDF3E4" };
+const ST_COLOR = { draft: "#777", waiting: "#B45309", signed: "#1D4ED8", paid: "#15803D", void: "#9CA3AF" };
+const EDITABLE = ["draft", "waiting"];   // 勞方還沒簽：可以刪；簽好的只能作廢（紀錄保留）
+// 列印簽好的 PDF：載進看不見的框直接叫出列印視窗（瀏覽器擋就改開新分頁）
+async function printPdf(supa, id) {
+  const blob = await api.blob(supa, `/reports/${id}/pdf?inline=1`);
+  const url = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+  const f = Object.assign(document.createElement("iframe"), { src: url });
+  Object.assign(f.style, { position: "fixed", right: 0, bottom: 0, width: 0, height: 0, border: 0 });
+  f.onload = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { window.open(url, "_blank"); } };
+  document.body.append(f);
+  setTimeout(() => { f.remove(); URL.revokeObjectURL(url); }, 10 * 60 * 1000);
+}
+const ST_BG = { draft: "#F1F1F3", waiting: "#FEF3E2", signed: "#E6EDFD", paid: "#DDF3E4", void: "#F1F1F3" };
 const TH = { padding: "12px 10px", fontWeight: 600, whiteSpace: "nowrap" }, TD = { padding: "14px 10px", verticalAlign: "middle" }, NUMC = { fontVariantNumeric: "tabular-nums" };
 const money = (n) => (n == null || n === "" ? "" : Number(n).toLocaleString("en-US"));
 const Field = ({ label, children, wide }) => <label style={{ display: "block", gridColumn: wide ? "1 / -1" : undefined }}><span style={S.lbl}>{label}</span>{children}</label>;
@@ -60,6 +71,28 @@ function List({ supa, boot, go }) {
       setMsg(`✅ ${r.json.count} 張改成「${r.json.label}」`); setPick([]); load();
     } catch (e) { setMsg("❌ " + e.message); } finally { setBusy(false); }
   };
+  const picked = () => rows.filter(r => pick.includes(r.id));
+  const canTouch = (r) => boot.isAdmin || r.data.createdBy?.email === boot.me?.email;
+  // 刪除：只限編輯中（勞方還沒簽）的
+  const delPicked = async () => {
+    const list = picked(), bad = list.filter(r => !EDITABLE.includes(r.status));
+    if (bad.length) return setMsg(`❌ ${bad.map(r => r.report_no).join("、")} 已經簽名，不能刪除，請改用「作廢」`);
+    if (list.some(r => !canTouch(r))) return setMsg("❌ 只能刪除自己開的勞報");
+    if (!confirm(`刪除 ${list.map(r => r.report_no).join("、")}？刪了不能復原（編號不會重用）。`)) return;
+    setBusy(true); setMsg("");
+    try { for (const r of list) await api.send(supa, `/reports/${r.id}`, {}, "DELETE"); setMsg(`✅ 已刪除 ${list.length} 張`); setPick([]); load(); }
+    catch (e) { setMsg("❌ " + e.message); load(); } finally { setBusy(false); }
+  };
+  // 作廢：已簽名／已匯款的，紀錄保留、狀態改已作廢
+  const voidPicked = async () => {
+    const list = picked(), bad = list.filter(r => !["signed", "paid"].includes(r.status));
+    if (bad.length) return setMsg(`❌ ${bad.map(r => r.report_no).join("、")} ${bad.every(r => r.status === "void") ? "已經作廢了" : "還沒簽名，請直接刪除"}`);
+    const reason = prompt(`作廢 ${list.map(r => r.report_no).join("、")}？\n紀錄會保留、看得到但不能再改。請寫作廢原因：`);
+    if (!reason?.trim()) return;
+    setBusy(true); setMsg("");
+    try { for (const r of list) await api.send(supa, `/reports/${r.id}/void`, { reason }); setMsg(`✅ 已作廢 ${list.length} 張`); setPick([]); load(); }
+    catch (e) { setMsg("❌ " + e.message); load(); } finally { setBusy(false); }
+  };
   // 勾選的勞報各複製一張新案（內容＋勞方附件都帶過去，對方只要簽名）
   const dupPicked = async () => {
     if (!pick.length) return setMsg("請先勾選勞報");
@@ -101,10 +134,12 @@ function List({ supa, boot, go }) {
           <span style={{ fontSize: 13, color: "#444" }}>已勾 {pick.length} 張</span>
           {boot.isAdmin && <><button style={S.btn} disabled={busy} onClick={() => batch("remit-xlsx")}>匯款檔 Excel</button><button style={S.btn2} disabled={busy} onClick={() => batch("remit-csv")}>匯款檔 CSV</button></>}
           <button style={S.btn2} disabled={busy} onClick={dupPicked}>複製開新案</button>
+          {picked().every(r => EDITABLE.includes(r.status)) && <button style={{ ...S.btn2, color: "#C33" }} disabled={busy} onClick={delPicked}>刪除</button>}
+          {picked().every(r => ["signed", "paid"].includes(r.status)) && <button style={{ ...S.btn2, color: "#C33" }} disabled={busy} onClick={voidPicked}>作廢</button>}
           <button style={S.btn2} disabled={busy} onClick={() => batch("pdf-zip")}>簽好的 PDF</button>
           <button style={S.btn2} disabled={busy} onClick={() => batch("docx-zip")}>Word 打包</button>
           {boot.isAdmin && <select aria-label="批次改狀態" style={{ ...S.inp, width: 150 }} value="" onChange={e => e.target.value && confirm(`勾選的 ${pick.length} 張改成「${boot.status.find(s => s.value === e.target.value).label}」？`) && batch(`status-${e.target.value}`)}>
-            <option value="">改狀態⋯</option>{boot.status.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}</select>}
+            <option value="">改狀態⋯</option>{boot.status.filter(s => s.value !== "void").map(s => <option key={s.value} value={s.value}>{s.label}</option>)}</select>}
         </div>}
         {problems && <div role="alert" style={{ border: "2px solid #B45309", borderRadius: 10, padding: 12, marginBottom: 10 }}>
           <b style={{ color: "#B45309" }}>匯款前請確認：</b>
@@ -121,7 +156,7 @@ function List({ supa, boot, go }) {
           <tbody>{shown.map(r => {
             const p = proj[r.project_id], s = boot.status.find(x => x.value === r.status);
             return (
-              <tr key={r.id} style={{ borderTop: "1px solid #EEE", cursor: "pointer" }} onClick={() => go({ name: "view", id: r.id })}>
+              <tr key={r.id} style={{ borderTop: "1px solid #EEE", cursor: "pointer", ...(r.status === "void" ? { color: "#9CA3AF", textDecoration: "line-through" } : {}) }} onClick={() => go({ name: "view", id: r.id })}>
                 <td style={TD} onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`勾選 ${r.report_no}`} checked={pick.includes(r.id)} onChange={e => setPick(e.target.checked ? [...pick, r.id] : pick.filter(x => x !== r.id))} /></td>
                 <td style={TD}>{p?.department ? <span style={{ background: "#EEF0FB", color: "#3B4A9C", borderRadius: 6, padding: "3px 8px", fontSize: 12, whiteSpace: "nowrap" }}>{p.department}</span> : ""}</td>
                 <td style={{ ...TD, ...NUMC, whiteSpace: "nowrap" }}>{r.report_no}</td>
@@ -272,6 +307,11 @@ function Detail({ supa, boot, go, id }) {
         <span style={{ color: ST_COLOR[r.status], border: `1px solid ${ST_COLOR[r.status]}`, borderRadius: 20, padding: "2px 10px", fontSize: 12 }}>{s?.label}</span>
       </div>
       {msg && <p role="status" style={{ fontSize: 14 }}>{msg}</p>}
+      {r.status === "void" && <div style={{ ...S.card, border: "2px solid #9CA3AF", background: "#F9FAFB" }}>
+        <h3 style={{ ...S.h3, color: "#555" }}>這張勞報已作廢</h3>
+        <p style={{ ...S.hint, margin: 0 }}>{d.voided?.at?.slice(0, 16).replace("T", " ")}　{d.voided?.by} 作廢　原因：{d.voided?.reason}{d.voided?.from === "paid" ? `（作廢前已匯款${d.voided.paidAt ? "，" + d.voided.paidAt.slice(0, 10) : ""}）` : ""}</p>
+        <p style={{ ...S.hint, margin: "4px 0 0" }}>紀錄和簽好的 PDF 都保留，但不能再修改或重新開放。勞方的填寫連結也已失效。</p>
+      </div>}
       {r.status === "waiting" && <div style={{ ...S.card, border: "2px solid #B45309" }}>
         <h3 style={S.h3}>把填寫連結傳給勞方</h3>
         <p style={{ ...S.hint, marginTop: 0 }}>勞方用手機打開，填個資、上傳身分證和存摺封面、簽名。金額和公司勞方改不了。</p>
@@ -286,9 +326,10 @@ function Detail({ supa, boot, go, id }) {
           <div><h3 style={S.h3}>金額</h3><Amounts amt={r.amt} /></div>
         </div>
         <div style={{ ...S.row, marginTop: 14 }}>
-          {(r.status !== "paid" || boot.isAdmin) && <button style={S.btn} disabled={busy} onClick={() => go({ name: "form", report: r })}>修改金額／專案</button>}
+          {r.status !== "void" && (r.status !== "paid" || boot.isAdmin) && <button style={S.btn} disabled={busy} onClick={() => go({ name: "form", report: r })}>修改金額／專案</button>}
           <button style={S.btn2} disabled={busy} onClick={dup}>複製開新案</button>
           <button style={S.btn2} disabled={busy} onClick={() => dl(`/reports/${r.id}/docx`)}>下載 Word</button>
+          {d.pdfFile && <button style={S.btn} disabled={busy} onClick={() => act(() => printPdf(supa, r.id))}>🖨️ 列印簽好的 PDF</button>}
           {d.pdfFile && <button style={S.btn2} disabled={busy} onClick={() => dl(`/reports/${r.id}/pdf`)}>下載簽好的 PDF</button>}
         </div>
       </div>
@@ -306,11 +347,12 @@ function Detail({ supa, boot, go, id }) {
       <div style={S.card}>
         <h3 style={S.h3}>其他動作</h3>
         <div style={S.row}>
+          {["signed", "paid"].includes(r.status) && (boot.isAdmin || r.status === "signed") && (boot.isAdmin || r.data.createdBy?.email === boot.me?.email) && <button style={{ ...S.btn2, color: "#C33" }} disabled={busy} onClick={() => { const reason = prompt(`作廢 ${r.report_no}？紀錄會保留但不能再改。請寫作廢原因：`); if (reason?.trim()) act(() => api.send(supa, `/reports/${r.id}/void`, { reason }), "已作廢"); }}>作廢</button>}
           {["signed", "paid"].includes(r.status) && <button style={S.btn2} disabled={busy} onClick={() => confirm("讓勞方用同一個連結修改後再送出一次？") && act(() => api.send(supa, `/reports/${r.id}/reopen`, {}), "已重新開放填寫")}>重新開放勞方填寫</button>}
-          {d.signatureFile && d.email && <button style={S.btn2} disabled={busy} onClick={() => act(() => api.send(supa, `/reports/${r.id}/resend`, {}), "重新產生 PDF 並寄出中")}>重新產生 PDF 並寄出</button>}
+          {r.status !== "void" && d.signatureFile && d.email && <button style={S.btn2} disabled={busy} onClick={() => act(() => api.send(supa, `/reports/${r.id}/resend`, {}), "重新產生 PDF 並寄出中")}>重新產生 PDF 並寄出</button>}
           {boot.isAdmin && r.status === "signed" && <button style={S.btn} disabled={busy} onClick={() => confirm(r.passbookProblem ? `${r.passbookProblem}，確定已經匯款？` : "確定已經匯款？") && act(() => api.send(supa, `/reports/${r.id}/status`, { status: "paid" }), "已標記為已匯款")}>標記已匯款</button>}
           {boot.isAdmin && r.status === "paid" && <button style={S.btn2} disabled={busy} onClick={() => act(() => api.send(supa, `/reports/${r.id}/status`, { status: "signed" }), "已改回已簽名")}>改回未匯款</button>}
-          {boot.isAdmin && <button style={{ ...S.btn2, color: "#C33" }} disabled={busy} onClick={() => confirm(`刪除 ${r.report_no}？編號不會重用，刪了不能復原。`) && act(async () => { await api.send(supa, `/reports/${r.id}`, {}, "DELETE"); go({ name: "list" }); })}>刪除</button>}
+          {EDITABLE.includes(r.status) && (boot.isAdmin || r.data.createdBy?.email === boot.me?.email) && <button style={{ ...S.btn2, color: "#C33" }} disabled={busy} onClick={() => confirm(`刪除 ${r.report_no}？編號不會重用，刪了不能復原。`) && act(async () => { await api.send(supa, `/reports/${r.id}`, {}, "DELETE"); go({ name: "list" }); })}>刪除</button>}
         </div>
       </div>
     </div>
