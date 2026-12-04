@@ -6,24 +6,29 @@ import { S } from "../contracts/Contracts.jsx";
 // 勞報：資料與轉 PDF、寄信、套印 Word 都在 mini 上的勞報後端（mamibuy-sign），這頁只負責畫面。
 // 公司端只填公司、專案、金額、兩個 Email；勞方用填寫連結自己填個資、身分證、存摺封面、簽名。
 const ST_COLOR = { draft: "#777", waiting: "#B45309", signed: "#1D4ED8", paid: "#15803D" };
+const ST_BG = { draft: "#F1F1F3", waiting: "#FEF3E2", signed: "#E6EDFD", paid: "#DDF3E4" };
+const TH = { padding: "12px 10px", fontWeight: 600, whiteSpace: "nowrap" }, TD = { padding: "14px 10px", verticalAlign: "middle" }, NUMC = { fontVariantNumeric: "tabular-nums" };
 const money = (n) => (n == null || n === "" ? "" : Number(n).toLocaleString("en-US"));
 const Field = ({ label, children, wide }) => <label style={{ display: "block", gridColumn: wide ? "1 / -1" : undefined }}><span style={S.lbl}>{label}</span>{children}</label>;
 const mask = (id) => (id ? id.slice(0, 3) + "*****" + id.slice(-2) : "");
 const projName = (p) => (p ? [p.code, p.name].filter(Boolean).join(" ") : "");
 
-export default function Labor({ supa, page }) {
+// 側邊欄：新增勞報（page=labor，直接開表單）、勞報專案（page=labor-projects，總覽列表）
+const startView = (page) => ({ name: page === "labor" ? "form" : "list", report: null });
+export default function Labor({ supa, page, nav }) {
   const [boot, setBoot] = useState(null), [err, setErr] = useState("");
-  const [view, setView] = useState({ name: "list" });
+  const [view, setView] = useState(() => startView(page));
   const load = useCallback(async () => {
     try { setBoot(await api.get(supa, "/boot")); setErr(""); } catch (e) { setErr(e.message); }
   }, [supa]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setView({ name: "list" }); }, [page]);
+  useEffect(() => { setView(startView(page)); }, [page]);
+  // 回列表一律回「勞報專案」那頁，側邊欄才會亮對的那一格
+  const go = useCallback((v) => (v.name === "list" && page !== "labor-projects" && nav ? nav("labor-projects") : setView(v)), [page, nav]);
   if (err) return <div style={S.card}><h3 style={S.h3}>勞報系統暫時連不上</h3><p style={S.hint}>{err}</p><button style={S.btn2} onClick={load}>重試</button></div>;
   if (!boot) return <div style={S.card}><p style={S.hint}>載入中⋯</p></div>;
-  const ctx = { supa, boot, reload: load, go: setView };
-  if (page === "labor-projects") return <Projects {...ctx} />;
-  if (page === "labor-settings") return boot.isAdmin ? <Settings {...ctx} /> : <div style={S.card}><p style={S.hint}>只有管理員可以改勞報設定。</p></div>;
+  const ctx = { supa, boot, reload: load, go };
+  if (page === "labor-settings") return boot.isAdmin ? <><Settings {...ctx} /><Projects {...ctx} /></> : <div style={S.card}><p style={S.hint}>只有管理員可以改勞報設定。</p></div>;
   if (view.name === "form") return <Form {...ctx} report={view.report} />;
   if (view.name === "view") return <Detail {...ctx} id={view.id} />;
   return <List {...ctx} />;
@@ -31,14 +36,18 @@ export default function Labor({ supa, page }) {
 
 // ── 列表：依狀態篩選、搜尋、勾選後批次匯出或改狀態
 function List({ supa, boot, go }) {
-  const [rows, setRows] = useState(null), [st, setSt] = useState(""), [q, setQ] = useState(""), [pick, setPick] = useState([]), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
+  const [rows, setRows] = useState(null), [st, setSt] = useState(""), [dep, setDep] = useState(""), [q, setQ] = useState(""), [pick, setPick] = useState([]), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   const [problems, setProblems] = useState(null);
   const load = useCallback(async () => { try { setRows(await api.get(supa, "/reports")); } catch (e) { setMsg("❌ " + e.message); } }, [supa]);
   useEffect(() => { load(); }, [load]);
   const proj = useMemo(() => Object.fromEntries(boot.projects.map(p => [p.id, p])), [boot]);
   if (!rows) return <div style={S.card}><p style={S.hint}>{msg || "載入中⋯"}</p></div>;
-  const count = (s) => rows.filter(r => !s || r.status === s).length;
-  const shown = rows.filter(r => (!st || r.status === st) && (!q.trim() || [r.report_no, r.data.name, r.data.company, projName(proj[r.project_id]), proj[r.project_id]?.department].some(x => String(x || "").includes(q.trim()))));
+  const depOf = (r) => proj[r.project_id]?.department || "";
+  // 部門頁籤：只列看得到的部門（管理員／財務＝全部；其他人＝自己的部門，加上自己開過單的部門）
+  const deps = [...new Set([...boot.myDepartments, ...rows.map(depOf)].filter(Boolean))].sort((a, b) => (boot.departments.indexOf(a) + 1 || 99) - (boot.departments.indexOf(b) + 1 || 99));
+  const inDep = rows.filter(r => !dep || depOf(r) === dep);
+  const count = (s) => inDep.filter(r => !s || r.status === s).length;
+  const shown = inDep.filter(r => (!st || r.status === st) && (!q.trim() || [r.report_no, r.data.name, r.data.company, projName(proj[r.project_id]), proj[r.project_id]?.department].some(x => String(x || "").includes(q.trim()))));
   const all = shown.length > 0 && shown.every(r => pick.includes(r.id));
   const net = (list) => list.reduce((s, r) => s + (r.amt?.net || 0), 0);
   const batch = async (action, force = false) => {
@@ -54,14 +63,20 @@ function List({ supa, boot, go }) {
   return (
     <div>
       <div style={{ ...S.row, justifyContent: "space-between", marginBottom: 12 }}>
-        <h2 style={{ ...S.h2, margin: 0 }}>📝 勞報</h2>
+        <h2 style={{ ...S.h2, margin: 0 }}>🗂️ 勞報專案</h2>
         <button style={S.btn} onClick={() => go({ name: "form", report: null })}>＋ 新增勞報</button>
       </div>
       <div style={{ ...S.grid, gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))" }}>
-        {[["待匯款（已簽名）", net(rows.filter(r => r.status === "signed")), "#1D4ED8"], ["已匯款", net(rows.filter(r => r.status === "paid")), "#15803D"], ["待勞方填寫", count("waiting") + " 張", "#B45309"]].map(([t, v, c]) => (
+        {[["待匯款（已簽名）", net(inDep.filter(r => r.status === "signed")), "#1D4ED8"], ["已匯款", net(inDep.filter(r => r.status === "paid")), "#15803D"], ["待勞方填寫", count("waiting") + " 張", "#B45309"]].map(([t, v, c]) => (
           <div key={t} style={{ ...S.card, marginBottom: 0, padding: 16 }}><div style={S.hint}>{t}</div><div style={{ fontSize: 20, fontWeight: 700, color: c, fontVariantNumeric: "tabular-nums" }}>{typeof v === "number" ? `NT$ ${money(v)}` : v}</div></div>
         ))}
       </div>
+      {deps.length > 0 && <div role="tablist" aria-label="部門" style={{ ...S.row, gap: 0, borderBottom: "1px solid #E5E5EA", margin: "4px 0 14px" }}>
+        {[["", boot.seesAll ? "全部部門" : "全部"], ...deps.map(x => [x, x])].map(([v, l]) => (
+          <button key={v} role="tab" aria-selected={dep === v} onClick={() => { setDep(v); setPick([]); }} style={{ background: "none", border: "none", borderBottom: `2px solid ${dep === v ? "#1a1a2e" : "transparent"}`, padding: "10px 16px", marginBottom: -1, fontSize: 14, fontWeight: dep === v ? 700 : 400, color: dep === v ? "#1a1a2e" : "#777", cursor: "pointer" }}>
+            {l} <span style={{ color: "#aaa", fontSize: 12 }}>{v ? rows.filter(r => depOf(r) === v).length : rows.length}</span></button>
+        ))}
+      </div>}
       <div style={S.card}>
         <div style={{ ...S.row, marginBottom: 12 }}>
           {[["", "全部"], ...boot.status.map(s => [s.value, s.label])].map(([v, l]) => (
@@ -84,22 +99,27 @@ function List({ supa, boot, go }) {
         </div>}
         {msg && <p role="status" style={{ fontSize: 14, margin: "0 0 10px" }}>{msg}</p>}
         {!shown.length && <p style={S.hint}>沒有勞報。</p>}
-        {shown.length > 0 && <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14, minWidth: 720 }}>
-          <thead><tr style={{ color: "#888", fontSize: 12, textAlign: "left" }}>
-            <th style={{ padding: 8, width: 30 }}><input type="checkbox" aria-label="全選" checked={all} onChange={e => setPick(e.target.checked ? shown.map(r => r.id) : [])} /></th>
-            <th style={{ padding: 8 }}>編號</th><th style={{ padding: 8 }}>領款人</th><th style={{ padding: 8 }}>專案</th><th style={{ padding: 8, textAlign: "right" }}>實領</th><th style={{ padding: 8 }}>存摺</th><th style={{ padding: 8 }}>狀態</th>
+        {shown.length > 0 && <div style={{ overflowX: "auto", margin: "0 -4px" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14, minWidth: 1100 }}>
+          <thead><tr style={{ background: "#F7F7FA", color: "#555", fontSize: 13, textAlign: "left" }}>
+            <th style={TH}><input type="checkbox" aria-label="全選" checked={all} onChange={e => setPick(e.target.checked ? shown.map(r => r.id) : [])} /></th>
+            {["部門", "勞報編號", "公司", "專案", "領款人", "應領金額", "實領金額", "預計付款日", "實際匯款日", "存摺", "狀態"].map(h => <th key={h} style={{ ...TH, textAlign: h.endsWith("金額") ? "right" : "left" }}>{h}</th>)}
           </tr></thead>
           <tbody>{shown.map(r => {
             const p = proj[r.project_id], s = boot.status.find(x => x.value === r.status);
             return (
-              <tr key={r.id} style={{ borderTop: "1px solid #F0F0F0", cursor: "pointer" }} onClick={() => go({ name: "view", id: r.id })}>
-                <td style={{ padding: 8 }} onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`勾選 ${r.report_no}`} checked={pick.includes(r.id)} onChange={e => setPick(e.target.checked ? [...pick, r.id] : pick.filter(x => x !== r.id))} /></td>
-                <td style={{ padding: 8, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{r.report_no}</td>
-                <td style={{ padding: 8 }}>{r.data.name || <span style={{ color: "#aaa" }}>尚未填寫</span>}</td>
-                <td style={{ padding: 8, color: "#555" }}>{p ? <><span style={{ color: "#999", fontSize: 12 }}>{p.department}</span> {projName(p)}</> : ""}</td>
-                <td style={{ padding: 8, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{r.amt ? money(r.amt.net) : ""}</td>
-                <td style={{ padding: 8, fontSize: 12, color: !r.data.passbookFile ? "#aaa" : r.passbookProblem ? "#C33" : "#15803D" }}>{!r.data.passbookFile ? "—" : r.passbookProblem ? "✗ 對不上" : "✓"}</td>
-                <td style={{ padding: 8 }}><span style={{ color: ST_COLOR[r.status], border: `1px solid ${ST_COLOR[r.status]}`, borderRadius: 20, padding: "2px 10px", fontSize: 12, whiteSpace: "nowrap" }}>{s?.label}</span></td>
+              <tr key={r.id} style={{ borderTop: "1px solid #EEE", cursor: "pointer" }} onClick={() => go({ name: "view", id: r.id })}>
+                <td style={TD} onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`勾選 ${r.report_no}`} checked={pick.includes(r.id)} onChange={e => setPick(e.target.checked ? [...pick, r.id] : pick.filter(x => x !== r.id))} /></td>
+                <td style={TD}>{p?.department ? <span style={{ background: "#EEF0FB", color: "#3B4A9C", borderRadius: 6, padding: "3px 8px", fontSize: 12, whiteSpace: "nowrap" }}>{p.department}</span> : ""}</td>
+                <td style={{ ...TD, ...NUMC, whiteSpace: "nowrap" }}>{r.report_no}</td>
+                <td style={{ ...TD, minWidth: 140 }}>{r.data.company}</td>
+                <td style={{ ...TD, minWidth: 120 }}>{projName(p)}</td>
+                <td style={{ ...TD, whiteSpace: "nowrap" }}>{r.data.name || <span style={{ color: "#aaa" }}>尚未填寫</span>}</td>
+                <td style={{ ...TD, ...NUMC, textAlign: "right", fontWeight: 700, color: "#1F7A3A" }}>{r.amt ? `$${money(r.amt.gross)}` : ""}</td>
+                <td style={{ ...TD, ...NUMC, textAlign: "right" }}>{r.amt ? `$${money(r.amt.net)}` : ""}</td>
+                <td style={{ ...TD, ...NUMC, whiteSpace: "nowrap" }}>{r.data.payDate || <span style={{ color: "#aaa" }}>—</span>}</td>
+                <td style={{ ...TD, ...NUMC, whiteSpace: "nowrap" }}>{r.paid_at ? r.paid_at.slice(0, 10) : <span style={{ color: "#aaa" }}>—</span>}</td>
+                <td style={{ ...TD, fontSize: 12, color: !r.data.passbookFile ? "#aaa" : r.passbookProblem ? "#C33" : "#15803D", whiteSpace: "nowrap" }}>{!r.data.passbookFile ? "—" : r.passbookProblem ? "✗ 對不上" : "✓"}</td>
+                <td style={TD}><span style={{ display: "inline-flex", alignItems: "center", gap: 6, background: ST_BG[r.status], color: ST_COLOR[r.status], borderRadius: 20, padding: "3px 10px", fontSize: 12, fontWeight: 600, whiteSpace: "nowrap" }}><span style={{ width: 6, height: 6, borderRadius: 3, background: ST_COLOR[r.status] }} />{s?.label}</span></td>
               </tr>
             );
           })}</tbody>
@@ -112,19 +132,18 @@ function List({ supa, boot, go }) {
 // ── 新增／修改（公司端欄位）。改金額不碰勞方個資；兩個 Email 各填各的，瀏覽器不自動填
 function Form({ supa, boot, go, reload, report }) {
   const d = report?.data || {};
-  const [v, setV] = useState({ company: d.company || boot.companies[0] || "", projectId: report?.project_id ? String(report.project_id) : "", incomeType: d.incomeType || "9B", gross: d.gross ?? "", unionExempt: !!d.unionExempt, manual: !!d.manual, tax: d.tax ?? "", health: d.health ?? "", note: d.note || "", pmEmail: d.pmEmail || "", deptEmail: d.deptEmail || "", newProjectDepartment: "", newProjectCode: "", newProjectName: "" });
+  const curProj = boot.projects.find(p => p.id === report?.project_id);
+  const [v, setV] = useState({ company: d.company || boot.companies[0] || "", department: curProj?.department || "", projectName: curProj?.name || "", payDate: d.payDate || "", incomeType: d.incomeType || "9B", gross: d.gross ?? "", unionExempt: !!d.unionExempt, manual: !!d.manual, tax: d.tax ?? "", health: d.health ?? "", note: d.note || "", pmEmail: d.pmEmail || "", deptEmail: d.deptEmail || "" });
   const [deptTouched, setDeptTouched] = useState(!!d.deptEmail), [pmTouched, setPmTouched] = useState(!!d.pmEmail);
   const [amt, setAmt] = useState(null), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   const set = (o) => setV(x => ({ ...x, ...o }));
-  const projects = boot.projects.filter(p => !p.archived || String(p.id) === v.projectId);
-  const deptOf = (pid, newDept) => pid === "new" ? newDept : boot.projects.find(p => String(p.id) === pid)?.department;
-  // 換專案：部門存檔 Email 從設定帶入（自己改過就不動）；負責人 Email 帶這個專案上次用的。兩欄互不影響
-  const pickProject = (pid) => {
-    const p = boot.projects.find(x => String(x.id) === pid), o = { projectId: pid };
-    if (p?.company) o.company = p.company;
-    const dep = deptOf(pid, v.newProjectDepartment);
-    if (!deptTouched && boot.deptEmails[dep]) o.deptEmail = boot.deptEmails[dep];
-    if (!pmTouched && boot.pmEmails[pid]) o.pmEmail = boot.pmEmails[pid];
+  // 部門用選的：部門存檔 Email 從設定帶入（自己改過就不動）
+  const pickDept = (dep) => set({ department: dep, ...(!deptTouched && boot.deptEmails[dep] ? { deptEmail: boot.deptEmails[dep] } : {}) });
+  // 專案名稱用打的：打到這個部門用過的專案名，負責人 Email 帶上次用的。兩個 Email 互不影響
+  const known = boot.projects.filter(p => !p.archived && p.department === v.department);
+  const typeProject = (name) => {
+    const p = boot.projects.find(x => x.department === v.department && x.name === name.trim()), o = { projectName: name };
+    if (p && !pmTouched && boot.pmEmails[p.id]) o.pmEmail = boot.pmEmails[p.id];
     set(o);
   };
   const timer = useRef();
@@ -137,7 +156,7 @@ function Form({ supa, boot, go, reload, report }) {
     e.preventDefault(); setBusy(true); setMsg("");
     try {
       const r = report ? await api.send(supa, `/reports/${report.id}`, v, "PUT") : await api.send(supa, "/reports", v);
-      if (v.projectId === "new") await reload();
+      await reload();
       go({ name: "view", id: r.id });
     } catch (e2) { setMsg("❌ " + e2.message); } finally { setBusy(false); }
   };
@@ -151,17 +170,11 @@ function Form({ supa, boot, go, reload, report }) {
         <div style={S.grid}>
           <Field label="公司名稱"><select aria-label="公司名稱" style={S.inp} value={v.company} onChange={e => set({ company: e.target.value })} required>
             {[...new Set([...boot.companies, v.company].filter(Boolean))].map(c => <option key={c}>{c}</option>)}</select></Field>
-          <Field label="專案（依部門分類）"><select aria-label="專案" style={S.inp} value={v.projectId} onChange={e => pickProject(e.target.value)} required>
-            <option value="">請選擇</option><option value="new">＋ 新增專案⋯</option>
-            {boot.departments.map(dep => { const ps = projects.filter(p => p.department === dep); return ps.length ? <optgroup key={dep} label={dep}>{ps.map(p => <option key={p.id} value={p.id}>{projName(p)}</option>)}</optgroup> : null; })}
-          </select></Field>
+          <Field label="所屬部門"><select aria-label="所屬部門" style={S.inp} value={v.department} onChange={e => pickDept(e.target.value)} required>
+            <option value="">請選擇</option>{[...new Set([...boot.departments, v.department].filter(Boolean))].map(x => <option key={x}>{x}</option>)}</select></Field>
+          <Field label="專案名稱（直接輸入，會出現這個部門用過的名稱）"><input aria-label="專案名稱" list="labor-projects" autoComplete="off" style={S.inp} value={v.projectName} onChange={e => typeProject(e.target.value)} required placeholder="例 人資顧問費" />
+            <datalist id="labor-projects">{known.map(p => <option key={p.id} value={p.name} />)}</datalist></Field>
         </div>
-        {v.projectId === "new" && <div style={{ ...S.grid, background: "#F7F7FA", borderRadius: 10, padding: 12 }}>
-          <Field label="部門"><select aria-label="新專案部門" style={S.inp} value={v.newProjectDepartment} onChange={e => { const dep = e.target.value; set({ newProjectDepartment: dep, ...(!deptTouched && boot.deptEmails[dep] ? { deptEmail: boot.deptEmails[dep] } : {}) }); }} required>
-            <option value="">請選擇</option>{boot.departments.map(x => <option key={x}>{x}</option>)}</select></Field>
-          <Field label="專案編號（可空白）"><input style={S.inp} value={v.newProjectCode} onChange={e => set({ newProjectCode: e.target.value })} placeholder="例 NB-2611" /></Field>
-          <Field label="專案名稱"><input style={S.inp} value={v.newProjectName} onChange={e => set({ newProjectName: e.target.value })} required placeholder="例 11月新品試拍" /></Field>
-        </div>}
         <div style={S.grid}>
           <Field label="專案負責人 Email（簽好的 PDF 副本給他）"><input type="email" name="labor-pm" autoComplete="off" style={S.inp} value={v.pmEmail} onChange={e => { setPmTouched(true); set({ pmEmail: e.target.value }); }} required /></Field>
           <Field label="部門存檔 Email（從勞報設定帶入，可以改）"><input type="email" name="labor-archive" autoComplete="off" style={S.inp} value={v.deptEmail} onChange={e => { setDeptTouched(true); set({ deptEmail: e.target.value }); }} required /></Field>
@@ -171,6 +184,7 @@ function Form({ supa, boot, go, reload, report }) {
         <h3 style={S.h3}>金額與所得類別</h3>
         <div style={{ ...S.row, marginBottom: 12 }}>{boot.incomeTypes.map(t => <label key={t.value} style={{ ...S.row, gap: 6, fontSize: 14, color: "#444", cursor: "pointer" }}><input type="radio" name="incomeType" checked={v.incomeType === t.value} onChange={() => set({ incomeType: t.value })} />{t.label}</label>)}</div>
         <div style={S.grid}>
+          <Field label="預計付款日期"><input type="date" aria-label="預計付款日期" style={S.inp} value={v.payDate} onChange={e => set({ payDate: e.target.value })} required /></Field>
           <Field label="應領款金額 NT$"><input type="number" min="0" inputMode="numeric" style={S.inp} value={v.gross} onChange={e => set({ gross: e.target.value })} required /></Field>
           <Field label="內部備註（不印在勞報上）"><input style={S.inp} value={v.note} onChange={e => set({ note: e.target.value })} /></Field>
         </div>
@@ -235,7 +249,7 @@ function Detail({ supa, boot, go, id }) {
     const withPayee = confirm("連同這位領款人的資料一起複製嗎？\n按「確定」＝連同領款人（同一個人做多次）\n按「取消」＝只複製規格（換人）");
     act(async () => { const x = await api.send(supa, `/reports/${r.id}/duplicate`, { count: n, withPayee }); go(n > 1 ? { name: "list" } : { name: "view", id: x.id }); });
   };
-  const rows = [["公司", d.company], ["部門", p?.department], ["專案", projName(p)], ["專案負責人 Email", d.pmEmail], ["部門存檔 Email", d.deptEmail], ["所得類別", boot.incomeTypes.find(t => t.value === d.incomeType)?.label], ["內部備註", d.note], ["開單人", d.createdBy?.name]];
+  const rows = [["公司", d.company], ["部門", p?.department], ["專案", projName(p)], ["專案負責人 Email", d.pmEmail], ["部門存檔 Email", d.deptEmail], ["預計付款日期", d.payDate], ["所得類別", boot.incomeTypes.find(t => t.value === d.incomeType)?.label], ["內部備註", d.note], ["開單人", d.createdBy?.name]];
   const payee = [["Email", d.email], ["國籍身分", boot.nationalities.find(n => n.value === d.nationality)?.label], ["姓名", d.name], ["身分證(護照)號", mask(d.idNo)], ["出生日期", d.birth], ["手機", d.phone], ["戶籍地址", d.regAddr], ["通訊地址", d.mailSame ? "同戶籍" : d.mailAddr], ["銀行", d.bankCode && `${d.bankCode} ${bank}`], ["分行", d.bankBranch], ["帳號", d.account], ["戶名", d.accountName || (d.name ? `${d.name}（同姓名）` : "")], ["簽名日期", d.signDate]];
   const Dl = ({ list }) => <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "6px 16px", margin: 0, fontSize: 14 }}>{list.map(([a, b]) => b ? [<dt key={a} style={{ color: "#777" }}>{a}</dt>, <dd key={a + "v"} style={{ margin: 0, overflowWrap: "anywhere" }}>{b}</dd>] : null)}</dl>;
   return (
@@ -358,7 +372,8 @@ function Projects({ supa, boot, reload }) {
   if (!data) return <div style={S.card}><p style={S.hint}>{msg || "載入中⋯"}</p></div>;
   return (
     <div>
-      <h2 style={S.h2}>勞報專案</h2>
+      <h2 style={S.h2}>專案管理</h2>
+      <p style={{ ...S.hint, marginTop: -6 }}>新增勞報時打的專案名稱會自動建在這裡；不用的專案封存後就不會再出現在提示裡。</p>
       {boot.isAdmin && <form style={S.card} onSubmit={async e => { e.preventDefault(); if (await saveP(f)) setF({ ...f, code: "", name: "" }); }}>
         <h3 style={S.h3}>新增專案</h3>
         <div style={S.grid}>

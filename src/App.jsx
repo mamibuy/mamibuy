@@ -3200,7 +3200,7 @@ export default function App() {
     // 合約用印開給所有角色，看得到哪些合約由資料庫決定；合約設定只有 admin
     {id:"contracts",label:"合約用印",icon:"📑"},{id:"docs",label:"歸檔公文函",icon:"📨"},{id:"contract-search",label:"合約查詢",icon:"🔎"},{id:"contract-settings",label:"合約設定",icon:"🔏"},
     // 勞報：畫面在這裡，資料、轉 PDF、寄信在 mini 上的勞報後端；非管理員只看得到自己開的（後端判斷）
-    {id:"labor",label:"勞報",icon:"📝"},{id:"labor-projects",label:"勞報專案",icon:"🗂️"},{id:"labor-settings",label:"勞報設定",icon:"🧮"},
+    {id:"labor",label:"新增勞報",icon:"📝"},{id:"labor-projects",label:"勞報專案",icon:"🗂️"},{id:"labor-settings",label:"勞報設定",icon:"🧮"},
   ];
   const navItems = ALL_NAV.filter(item => canAccess(item.id));
   // 桌機左側選單：四大類，項目收在裡面
@@ -3303,7 +3303,7 @@ export default function App() {
               {page==="csv"          &&canAccess("csv")         &&<CSVReconcile projects={projectsWithStatus} vendors={vendors} setProjects={setProjectsWithDb}/>}
               {page==="users"        &&canAccess("users")       &&<UserManagement users={users} setUsers={setUsers} currentUser={currentUser}/>}
               {page==="contracts"&&canAccess("contracts")&&<Contracts supa={supa} currentUser={currentUser}/>}
-              {page.startsWith("labor")&&canAccess(page)&&<Labor supa={supa} page={page}/>}
+              {page.startsWith("labor")&&canAccess(page)&&<Labor supa={supa} page={page} nav={setPage}/>}
               {page==="docs"&&canAccess("docs")&&<Docs supa={supa}/>}
               {page==="contract-search"&&canAccess("contract-search")&&<ContractSearch supa={supa}/>}
               {page==="contract-settings"&&canAccess("contract-settings")&&<ContractSettings supa={supa} users={users}/>}
