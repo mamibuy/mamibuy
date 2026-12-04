@@ -13,7 +13,7 @@ const Field = ({ label, children, wide }) => <label style={{ display: "block", g
 const mask = (id) => (id ? id.slice(0, 3) + "*****" + id.slice(-2) : "");
 const projName = (p) => (p ? [p.code, p.name].filter(Boolean).join(" ") : "");
 
-// 側邊欄：新增勞報（page=labor，直接開表單）、勞報專案（page=labor-projects，總覽列表）
+// 側邊欄：新增勞報（page=labor，直接開表單）、勞報總覽（page=labor-projects，總覽列表）
 const startView = (page) => ({ name: page === "labor" ? "form" : "list", report: null });
 export default function Labor({ supa, page, nav }) {
   const [boot, setBoot] = useState(null), [err, setErr] = useState("");
@@ -23,7 +23,7 @@ export default function Labor({ supa, page, nav }) {
   }, [supa]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setView(startView(page)); }, [page]);
-  // 回列表一律回「勞報專案」那頁，側邊欄才會亮對的那一格
+  // 回列表一律回「勞報總覽」那頁，側邊欄才會亮對的那一格
   const go = useCallback((v) => (v.name === "list" && page !== "labor-projects" && nav ? nav("labor-projects") : setView(v)), [page, nav]);
   if (err) return <div style={S.card}><h3 style={S.h3}>勞報系統暫時連不上</h3><p style={S.hint}>{err}</p><button style={S.btn2} onClick={load}>重試</button></div>;
   if (!boot) return <div style={S.card}><p style={S.hint}>載入中⋯</p></div>;
@@ -63,7 +63,7 @@ function List({ supa, boot, go }) {
   return (
     <div>
       <div style={{ ...S.row, justifyContent: "space-between", marginBottom: 12 }}>
-        <h2 style={{ ...S.h2, margin: 0 }}>🗂️ 勞報專案</h2>
+        <h2 style={{ ...S.h2, margin: 0 }}>🗂️ 勞報總覽</h2>
         <button style={S.btn} onClick={() => go({ name: "form", report: null })}>＋ 新增勞報</button>
       </div>
       <div style={{ ...S.grid, gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))" }}>
