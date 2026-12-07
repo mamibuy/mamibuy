@@ -9,13 +9,14 @@ const CSS = `
 .sv-bar button{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid #ccc;background:#fff;color:#333;font:inherit;font-size:15px;cursor:pointer;white-space:nowrap}
 .sv-bar .go{background:#1a1a2e;border-color:#1a1a2e;color:#fff}.sv-bar .x{margin-left:auto}.sv-bar button:disabled{opacity:.4;cursor:default}
 .sv-bar button:focus-visible{outline:3px solid #E07C7C;outline-offset:1px}
+.sv-note{padding:12px 16px;background:#FFF7E6;color:#8A4B00;font-size:15px;font-weight:600;line-height:1.6;border-bottom:1px solid #F3D9A8}
 .sv-pages{flex:1;overflow:auto;padding:16px;text-align:center;color:#fff;overscroll-behavior:contain}
 .sv-pages img{display:block;width:100%;max-width:800px;margin:0 auto 16px;background:#fff}
 @media print{@page{size:A4;margin:0}html,body{margin:0!important;padding:0!important;height:auto!important;overflow:visible!important;background:#fff!important}body>*:not(.sv){display:none!important}
-.sv{position:static;display:block;background:#fff}.sv-bar{display:none}.sv-pages{overflow:visible;padding:0}
+.sv{position:static;display:block;background:#fff}.sv-bar,.sv-note{display:none}.sv-pages{overflow:visible;padding:0}
 .sv-pages img{width:210mm;max-width:none;height:296mm;margin:0;break-inside:avoid;break-after:page}.sv-pages img:last-child{break-after:auto}}
 `;
-export default function SlipView({ blob, name, onClose }) {
+export default function SlipView({ blob, name, note, onClose }) {
   const [pages, setPages] = useState(null), [error, setError] = useState("");
   const first = useRef(null), root = useRef(null);
   useEffect(() => {
@@ -56,6 +57,7 @@ export default function SlipView({ blob, name, onClose }) {
         <button disabled={!pages} onClick={print}>列印申請單</button>
         <button className="x" onClick={onClose}>關閉</button>
       </div>
+      {note && <div className="sv-note" role="status">{note}</div>}
       <div className="sv-pages">{error || (!pages ? "開啟中⋯" : pages.map((u, i) => <img key={u} src={u} alt={`用印單第 ${i + 1} 頁`} />))}</div>
     </div>, document.body);
 }

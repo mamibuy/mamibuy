@@ -7,7 +7,8 @@ import SlipView from "./SlipView.jsx";
 // 合約用印（第 2A 期）：申請、簽核、紙本用印、廠商用印、歸檔、簽收。
 // 規則都在資料庫函式 contract_*，這頁只負責顯示與呼叫；每次都帶 rev，別人先改過就會被擋。
 const STEP = { dept_head: "部門主管", contract_finance: "財會", contract_admin: "管理部", chairman: "董事長", counterparty: "對方", seal_keeper: "用印", applicant: "申請人" };
-const COLOR = { 草稿: "#777", 簽核中: "#1D4ED8", 律師審閱中: "#7C3AED", 退回: "#C33", 待用印: "#B45309", 待廠商用印: "#B45309", 待歸檔: "#B45309", 已歸檔: "#15803D", 已簽收: "#15803D", 作廢: "#999", 已注銷: "#999" };
+const PRINT_NOTE = "請列印此份，並把紙本合約一起交給行政歸檔卷宗。";
+const COLOR = { 草稿: "#777", 簽核中: "#1D4ED8", 律師審閱中: "#7C3AED", 退回: "#C33", 待用印: "#B45309", 待廠商用印: "#B45309", 待歸檔: "#B45309", 待紙本歸檔: "#B45309", 已歸檔: "#15803D", 已簽收: "#15803D", 作廢: "#999", 已注銷: "#999" };
 export const S = {
   card: { background: "#fff", borderRadius: 16, padding: 20, marginBottom: 20, border: "1px solid #F0F0F0", boxShadow: "0 2px 12px rgba(0,0,0,0.06)" },
   h2: { fontSize: 22, fontWeight: 700, color: "#1a1a2e", margin: "0 0 12px" },
@@ -290,7 +291,7 @@ function Press({ stamps, sealName, busy, ready, onPress }) {
 const mailText = (m, who) => !m ? "" : m.sent_at ? `${who}已在 ${when(m.sent_at)} 寄出。` : m.skipped ? "" : m.error ? `${who}沒寄成功（${m.error}）。` : `${who}排隊中，還沒寄出。`;
 // 甲：對方的簽署連結與進度
 // 歸檔：mini 把檔案照命名規則存進 NAS 的「部門合約」資料夾；紙本（或對方改紙本）要上傳蓋好章的掃描檔
-function Archive({ supa, c, scan, mine, onDone }) {
+function Archive({ supa, c, scan, mine, onDone, onPrint }) {
   const [file, setFile] = useState(null), [busy, setBusy] = useState(false), [nas, setNas] = useState(false);
   const ready = c.contract_no && c.archive_no;
   const pick = async (e) => {
@@ -304,7 +305,12 @@ function Archive({ supa, c, scan, mine, onDone }) {
   };
   const go = async () => {
     setBusy(true);
-    try { const r = await archiveContract(supa, c.id, scan ? file.buf : null); alert(`✅ 已歸檔到 NAS\n${r.name}`); await onDone(); }
+    try {
+      const r = await archiveContract(supa, c.id, scan ? file.buf : null);
+      await onDone();
+      // 紙本：跳出用印單請他列印，和紙本合約一起交給行政歸檔卷宗
+      if (c.seal_mode === "紙本") onPrint?.(); else alert(`✅ 已歸檔到 NAS\n${r.name}`);
+    }
     catch (err) { if (err.message === "NAS_OFFLINE") setNas(true); else alert("❌ " + err.message); }
     finally { setBusy(false); }
   };
@@ -312,7 +318,7 @@ function Archive({ supa, c, scan, mine, onDone }) {
     <div style={S.card}>
       <h3 style={S.h3}>{mine && c.seal_mode === "紙本" ? "上傳收回的合約" : "歸檔"}</h3>
       <p style={{ ...S.hint, marginTop: 0 }}>{c.seal_mode === "紙本" ? `${c.status === "待廠商用印" ? "需要對方用印的，請等對方蓋好收回後再上傳。" : ""}請上傳蓋好章的合約掃描檔（PDF，或一到多張 JPG／PNG），系統會在第一頁加上用印單當封面。` : scan ? "請上傳蓋好章的掃描檔（PDF，或一到多張 JPG／PNG），系統會在第一頁加上用印單當封面。" : "會把用印完成的合約檔存進 NAS。"}按「歸檔」後，系統會把檔案存到 NAS「{c.contract_no?.slice(0, 2) || ""}合約」資料夾，歸檔位置自動填好。</p>
-      {c.seal_mode === "紙本" && <p style={S.hint}>紙本合約和印出來的用印單（系統寄給申請人的信裡有附，也可以按下面「用印單 PDF」）請交回管理部。</p>}
+      {c.seal_mode === "紙本" && <p style={S.hint}>按「歸檔」後會跳出用印單，請列印出來，和紙本合約一起交給行政歸檔卷宗；行政收到後填好鐵櫃位置才算完成。</p>}
       {ready ? <p style={{ ...S.hint, overflowWrap: "anywhere" }}>檔名：{archiveName(c)}</p> : <p style={{ ...S.hint, color: "#C33" }}>還沒取到合約編號和歸檔流水號，取到後才能歸檔。</p>}
       {scan && <div style={{ marginBottom: 12 }}><input type="file" accept="application/pdf,image/jpeg,image/png" multiple disabled={busy} onChange={pick} aria-label="上傳掃描檔" />{file && <span style={{ ...S.hint, marginLeft: 8 }}>已選：{file.name}</span>}</div>}
       <button style={{ ...S.btn, opacity: ready && (!scan || file) ? 1 : 0.4 }} disabled={busy || !ready || (scan && !file)} onClick={go}>{busy ? "處理中⋯" : "歸檔"}</button>
@@ -324,6 +330,21 @@ function Archive({ supa, c, scan, mine, onDone }) {
           <button style={S.btn} onClick={() => setNas(false)}>知道了</button>
         </div>
       </div>}
+    </div>
+  );
+}
+
+// 紙本歸檔：行政收到紙本合約和用印單後，填放在哪個鐵櫃才結案
+function PaperFile({ busy, onFile }) {
+  const [loc, setLoc] = useState("");
+  return (
+    <div style={{ ...S.card, border: "2px solid #B45309" }}>
+      <h3 style={S.h3}>紙本歸檔：填鐵櫃位置</h3>
+      <p style={{ ...S.hint, marginTop: 0 }}>掃描檔已經存進 NAS。收到申請人交來的紙本合約和用印單後，放進卷宗，填好放在哪個鐵櫃，這份合約就完成歸檔，系統會寄【已歸檔】信給申請人。</p>
+      <div style={S.row}>
+        <input aria-label="鐵櫃位置" placeholder="例如：A 櫃第 3 層／HR 卷宗" maxLength={100} style={{ ...S.inp, width: 280 }} value={loc} onChange={e => setLoc(e.target.value)} />
+        <button style={{ ...S.btn, opacity: loc.trim() ? 1 : 0.4 }} disabled={busy || !loc.trim()} onClick={() => onFile(loc.trim())}>已收到紙本，完成歸檔</button>
+      </div>
     </div>
   );
 }
@@ -467,9 +488,9 @@ export default function Contracts({ supa, currentUser }) {
     return () => clearInterval(t);
   }, [openId, waiting]);
   const [slip, setSlip] = useState(null);
-  const openSlip = async (c) => {
+  const openSlip = async (c, note) => {
     setBusy(true);
-    try { setSlip({ blob: await fetchSlip(supa, c.id), name: `合約用印單_${c.contract_no || c.id}.pdf` }); }
+    try { setSlip({ blob: await fetchSlip(supa, c.id), name: `合約用印單_${c.contract_no || c.id}.pdf`, note }); }
     catch (e) { alert("❌ " + e.message); } finally { setBusy(false); }
   };
   const go = (v) => { setText(""); setView(v); };
@@ -518,7 +539,7 @@ export default function Contracts({ supa, currentUser }) {
     const args = { p_id: c.id, p_rev: c.rev };
     const rows = [["歸檔流水號", c.archive_no], ["編號", c.contract_no || (c.status === "草稿" ? "送出後取號" : c.status === "作廢" ? "沒有取號" : FILES_URL ? "取號中⋯" : "取號中（登記表還沒接上）")], ["申請人", name(c.applicant_id)], ["部門", dept(c.dept_id)], ["公司", c.company_ids.map(company).join("、")],
       ["對象", c.counterparty], ["期間", c.starts_on && `${c.starts_on} ～ ${endText(c.ends_on)}`], ["類型", c.kind], ["用印方式", c.seal_mode], ["對方用印", c.party?.mode === "甲" ? `對方電子用印（${c.party.type}）` : c.party?.mode === "丙" ? "對方印出來蓋章後回傳" : c.party?.mode === "乙" ? "只需要我方用印" : ""], ["對方名稱", c.party?.name], ["申請用章", c.seal_ids.map(sealName).join("、")], ["騎縫章", (c.seams || []).map(m => company(db.seals.find(x => x.id === m.seal_id)?.company_id)).join("、")], ["份數", c.copies],
-      ["對方先用印", c.vendor_signed ? "是" : "否"], ["合約檔", c.file_name], ["摘要", c.summary], ["歸檔位置", c.location]];
+      ["對方先用印", c.vendor_signed ? "是" : "否"], ["合約檔", c.file_name], ["摘要", c.summary], ["歸檔位置", c.location], ["鐵櫃位置", c.paper_location]];
     const stamped = steps.some(x => x.round === c.round && x.action === "用印");
     const canEdit = mine && ["草稿", "退回"].includes(c.status);
     // 撤回：申請人送出後、還沒蓋任何章前，自己拉回來改（回到「退回」狀態）
@@ -562,7 +583,9 @@ export default function Contracts({ supa, currentUser }) {
           {c.party?.mode === "乙" && <p style={{ ...S.hint, margin: "10px 0 0" }}>只需要我方用印：請把這份檔案轉寄給對方。{mailText(mails.find(m => m.kind === "pdf"), "系統寄給申請人的信")}</p>}</div>}
         {BACK(c.party?.mode) && estamp?.sha256 && <Party supa={supa} c={c} party={party} mails={mails} owner={mine || db.isAdm || currentUser.role === "admin"} busy={busy} onFinal={openFinal} onRenew={email => call("contract_party_renew", { ...args, p_email: email })} />}
         {(mine || db.isAdm) && c.status === "待廠商用印" && !(c.seal_mode === "紙本" && todo.some(x => x.task === "archive")) && <div style={S.card}><h3 style={S.h3}>{BACK(c.party?.mode) ? "對方改用紙本寄回" : "等廠商用印"}</h3>{BACK(c.party?.mode) && <p style={{ ...S.hint, marginTop: 0 }}>對方如果改成寄回紙本，收到後按這裡，連結會作廢，歸檔時再上傳掃描檔。</p>}<button style={S.btn} disabled={busy} onClick={() => confirm("確定廠商已經用印，合約已經回來？") && call("contract_finish", { ...args, p_action: "廠商已用印", p_text: null })}>廠商已用印</button></div>}
-        {(todo.some(x => x.task === "archive") || (db.isAdm && c.status === "待歸檔")) && <Archive supa={supa} c={c} mine={mine} scan={c.seal_mode !== "電子" || (BACK(c.party?.mode) && party?.status !== "已簽")} onDone={load} />}
+        {(todo.some(x => x.task === "archive") || (db.isAdm && c.status === "待歸檔")) && <Archive supa={supa} c={c} mine={mine} scan={c.seal_mode !== "電子" || (BACK(c.party?.mode) && party?.status !== "已簽")} onDone={load} onPrint={() => openSlip(c, PRINT_NOTE)} />}
+        {(todo.some(x => x.task === "paper") || (db.isAdm && c.status === "待紙本歸檔")) && <PaperFile busy={busy} onFile={loc => call("contract_finish", { ...args, p_action: "紙本歸檔", p_text: loc })} />}
+        {mine && c.status === "待紙本歸檔" && !todo.some(x => x.task === "paper") && <div style={S.card}><h3 style={S.h3}>等行政收紙本歸檔</h3><p style={{ ...S.hint, marginTop: 0 }}>{PRINT_NOTE}</p><button style={S.btn2} disabled={busy} onClick={() => openSlip(c, PRINT_NOTE)}>列印用印單</button></div>}
         {mine && c.status === "已歸檔" && <div style={S.card}><button style={S.btn} disabled={busy} onClick={() => call("contract_finish", { ...args, p_action: "簽收", p_text: null })}>簽收</button></div>}
         <div style={S.card}>
           <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "8px 16px", margin: 0, fontSize: 14 }}>
