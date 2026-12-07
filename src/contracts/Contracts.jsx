@@ -363,7 +363,9 @@ export default function Contracts({ supa, currentUser }) {
   const [db, setDb] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState({ name: "list" }); // list／form／detail
+  // 信裡的連結 ?c=編號：直接打開那份合約，用過就從網址拿掉（重新整理不會一直跳回來）
+  const [view, setView] = useState(() => { const id = new URLSearchParams(window.location.search).get("c"); return /^\d+$/.test(id || "") ? { name: "detail", id: Number(id) } : { name: "list" }; }); // list／form／detail
+  useEffect(() => { const q = new URLSearchParams(window.location.search); if (q.has("c")) { q.delete("c"); window.history.replaceState(null, "", window.location.pathname + (q.toString() ? "?" + q : "") + window.location.hash); } }, []);
   const [tab, setTab] = useState("todo");
   const [text, setText] = useState("");
 
