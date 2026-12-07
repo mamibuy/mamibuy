@@ -2940,7 +2940,8 @@ export default function App() {
         setInvoiceProjects(allProjects.filter(p => p.theme==="invoice"));
         setHsinchuProjects(allProjects.filter(p => p.theme==="hsinchu"));
         setCurrentUser(prev => {
-          if (!prev || prev.id !== meUser.id) setPage(defaultPageFor(meUser.role));
+          // 信裡的合約連結（?c=編號）：登入後直接到合約用印，由合約頁打開那份
+          if (!prev || prev.id !== meUser.id) setPage(/^\d+$/.test(new URLSearchParams(window.location.search).get("c") || "") ? "contracts" : defaultPageFor(meUser.role));
           return meUser;
         });
       } catch(err) {
