@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import ContractSettings from "./contracts/ContractSettings.jsx";
 import Contracts from "./contracts/Contracts.jsx";
 import Labor from "./labor/Labor.jsx";
+import Hct from "./hct/Hct.jsx";
 import Docs from "./contracts/Docs.jsx";
 import ContractSearch from "./contracts/ContractSearch.jsx";
 
@@ -244,11 +245,11 @@ const ITEMS_CATALOG = [
 let COMPANIES = ["紳太","匯太","和和研"]; // 登入後改用資料庫 companies 表；讀不到就用這份
 const ROLES = {applicant:"申請者",manager:"公司主管",finance:"財務部",admin:"管理員",clerk:"行政"};
 const ROLE_PERMS = {
-  applicant: ["invoice-form","projects","contracts","labor","labor-projects"],
-  clerk:     ["invoice-form","projects","contracts","labor","labor-projects"],
-  manager:   ["dashboard","invoice-form","projects","vendors","contracts","labor","labor-projects"],
-  finance:   ["dashboard","invoice-form","projects","csv","contracts","labor","labor-projects"],
-  admin:     ["dashboard","invoice-form","projects","vendors","csv","users","contracts","contract-settings","labor","labor-projects","labor-settings"],
+  applicant: ["invoice-form","projects","contracts","labor","labor-projects","hct","hct-claim"],
+  clerk:     ["invoice-form","projects","contracts","labor","labor-projects","hct","hct-claim"],
+  manager:   ["dashboard","invoice-form","projects","vendors","contracts","labor","labor-projects","hct","hct-claim"],
+  finance:   ["dashboard","invoice-form","projects","csv","contracts","labor","labor-projects","hct","hct-claim"],
+  admin:     ["dashboard","invoice-form","projects","vendors","csv","users","contracts","contract-settings","labor","labor-projects","labor-settings","hct","hct-claim","hct-bill","hct-report"],
 };
 const STAFF_PAGES = ["docs", "contract-search"];
 const defaultPageFor = (role) => ROLE_PERMS[role]?.includes("dashboard") ? "dashboard" : (ROLE_PERMS[role]?.[0] || "dashboard");
@@ -3201,6 +3202,8 @@ export default function App() {
     {id:"contracts",label:"合約用印",icon:"📑"},{id:"docs",label:"歸檔公文函",icon:"📨"},{id:"contract-search",label:"合約查詢",icon:"🔎"},{id:"contract-settings",label:"合約設定",icon:"🔏"},
     // 勞報：畫面在這裡，資料、轉 PDF、寄信在 mini 上的勞報後端；非管理員只看得到自己開的（後端判斷）
     {id:"labor",label:"新增勞報",icon:"📝"},{id:"labor-projects",label:"勞報總覽",icon:"🗂️"},{id:"labor-settings",label:"勞報設定",icon:"🧮"},
+    // 新竹物流：寄件登記、待認領所有人都能用；帳單對帳、運費報告只有管理員（後端也會擋）
+    {id:"hct",label:"寄件登記",icon:"🚚"},{id:"hct-claim",label:"待認領",icon:"🙋"},{id:"hct-bill",label:"帳單對帳",icon:"🧾"},{id:"hct-report",label:"運費報告",icon:"📊"},
   ];
   const navItems = ALL_NAV.filter(item => canAccess(item.id));
   // 桌機左側選單：四大類，項目收在裡面
@@ -3208,6 +3211,7 @@ export default function App() {
     {id:"invoice",label:"發票",icon:"🧾",items:["dashboard","invoice-form","projects","csv"]},
     {id:"labor",label:"勞報",icon:"📝",items:["labor","labor-projects"]},
     {id:"contract",label:"合約",icon:"📑",items:["contracts","docs","contract-search"]},
+    {id:"hct",label:"新竹物流",icon:"🚚",items:["hct","hct-claim","hct-bill","hct-report"]},
     {id:"settings",label:"設定",icon:"⚙️",items:["vendors","users","contract-settings","labor-settings"]},
   ].map(g => ({ ...g, nav: navItems.filter(i => (g.items || []).includes(i.id)) })).filter(g => g.link || g.nav.length);
   // 新竹頁沒有這些子頁：在新竹頁點選單項目時切回發票，也不標示目前頁
@@ -3269,7 +3273,7 @@ export default function App() {
             style={{background:"#ffffff33",color:"#fff",border:"none",borderRadius:8,width:36,height:36,fontSize:18,lineHeight:1,cursor:"pointer",alignItems:"center",justifyContent:"center"}}>☰</button>
           <span style={{fontSize:18,fontWeight:900,letterSpacing:-0.5,color:"#fff"}}>媽咪拜</span>
           <div className="navbar-themes" style={{display:"flex",gap:4,marginLeft:8}}>
-            {Object.values(THEMES).map(t=>(
+            {Object.values(THEMES).filter(t=>t.id!=="hsinchu").map(t=>(
               <button key={t.id} onClick={()=>{setTheme(t.id);setPage(defaultPageFor(currentUser.role));}}
                 style={{padding:"3px 10px",borderRadius:20,border:"none",cursor:"pointer",fontSize:12,fontWeight:600,background:theme===t.id?"#fff":"#ffffff33",color:theme===t.id?THEMES[theme].color:"#fff",transition:"all 0.2s"}}>
                 {t.icon} {t.label}
@@ -3304,6 +3308,7 @@ export default function App() {
               {page==="users"        &&canAccess("users")       &&<UserManagement users={users} setUsers={setUsers} currentUser={currentUser}/>}
               {page==="contracts"&&canAccess("contracts")&&<Contracts supa={supa} currentUser={currentUser}/>}
               {page.startsWith("labor")&&canAccess(page)&&<Labor supa={supa} page={page} nav={setPage}/>}
+              {page.startsWith("hct")&&canAccess(page)&&<Hct supa={supa} page={page}/>}
               {page==="docs"&&canAccess("docs")&&<Docs supa={supa}/>}
               {page==="contract-search"&&canAccess("contract-search")&&<ContractSearch supa={supa}/>}
               {page==="contract-settings"&&canAccess("contract-settings")&&<ContractSettings supa={supa} users={users}/>}
@@ -3320,7 +3325,7 @@ export default function App() {
             <button aria-label="關閉選單" onClick={()=>setDrawer(false)} style={{background:"#ffffff33",color:"#fff",border:"none",borderRadius:8,width:36,height:36,fontSize:18,cursor:"pointer"}}>✕</button>
           </div>
           <div style={{display:"flex",gap:6,padding:"12px 16px",borderBottom:"1px solid #F5F5F5"}}>
-            {Object.values(THEMES).map(t=>(
+            {Object.values(THEMES).filter(t=>t.id!=="hsinchu").map(t=>(
               <button key={t.id} onClick={()=>{setTheme(t.id);setPage(defaultPageFor(currentUser.role));setDrawer(false);}}
                 style={{flex:1,padding:"7px 4px",borderRadius:20,border:`1px solid ${theme===t.id?t.color:"#eee"}`,cursor:"pointer",fontSize:12,fontWeight:600,background:theme===t.id?`${t.color}18`:"#fff",color:theme===t.id?t.color:"#888"}}>
                 {t.icon} {t.label}

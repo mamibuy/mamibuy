@@ -11,8 +11,8 @@ async function req(supa, path, { method = "GET", json, form } = {}) {
   if (json !== undefined) headers["Content-Type"] = "application/json";
   let r;
   try { r = await fetch(LABOR_URL + "/api" + path, { method, headers, body: form || (json !== undefined ? JSON.stringify(json) : undefined) }); }
-  catch { throw new Error("連不到勞報系統，請稍後再試"); }
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `勞報系統錯誤（${r.status}）`);
+  catch { throw new Error("連不到後台系統（mini），請稍後再試"); }
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `後台系統錯誤（${r.status}）`);
   return r;
 }
 export const api = {
