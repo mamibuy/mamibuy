@@ -4,6 +4,7 @@ import ContractSettings from "./contracts/ContractSettings.jsx";
 import Contracts from "./contracts/Contracts.jsx";
 import Labor from "./labor/Labor.jsx";
 import Hct from "./hct/Hct.jsx";
+import Org from "./org/Org.jsx";
 import Docs from "./contracts/Docs.jsx";
 import ContractSearch from "./contracts/ContractSearch.jsx";
 
@@ -249,7 +250,7 @@ const ROLE_PERMS = {
   clerk:     ["invoice-form","projects","contracts","labor","labor-projects","hct","hct-claim"],
   manager:   ["dashboard","invoice-form","projects","vendors","contracts","labor","labor-projects","hct","hct-claim"],
   finance:   ["dashboard","invoice-form","projects","csv","contracts","labor","labor-projects","hct","hct-claim"],
-  admin:     ["dashboard","invoice-form","projects","vendors","csv","users","contracts","contract-settings","labor","labor-projects","labor-settings","hct","hct-claim","hct-bill","hct-report"],
+  admin:     ["dashboard","invoice-form","projects","vendors","csv","users","org","contracts","contract-settings","labor","labor-projects","labor-settings","hct","hct-claim","hct-bill","hct-report"],
 };
 const STAFF_PAGES = ["docs", "contract-search"];
 const defaultPageFor = (role) => ROLE_PERMS[role]?.includes("dashboard") ? "dashboard" : (ROLE_PERMS[role]?.[0] || "dashboard");
@@ -3197,7 +3198,7 @@ export default function App() {
   const ALL_NAV = [
     {id:"dashboard",label:"儀表板",icon:"📊"},{id:"invoice-form",label:"申請發票",icon:"📄"},
     {id:"projects",label:"進度",icon:"🧾"},{id:"vendors",label:"廠商管理",icon:"🏢"},
-    {id:"csv",label:"銀行對賬",icon:"🏦"},{id:"users",label:"帳號管理",icon:"👥"},
+    {id:"csv",label:"銀行對賬",icon:"🏦"},{id:"users",label:"帳號管理",icon:"👥"},{id:"org",label:"組織圖",icon:"🧭"},
     // 合約用印開給所有角色，看得到哪些合約由資料庫決定；合約設定只有 admin
     {id:"contracts",label:"合約用印",icon:"📑"},{id:"docs",label:"歸檔公文函",icon:"📨"},{id:"contract-search",label:"合約查詢",icon:"🔎"},{id:"contract-settings",label:"合約設定",icon:"🔏"},
     // 勞報：畫面在這裡，資料、轉 PDF、寄信在 mini 上的勞報後端；非管理員只看得到自己開的（後端判斷）
@@ -3212,7 +3213,7 @@ export default function App() {
     {id:"labor",label:"勞報",icon:"📝",items:["labor","labor-projects"]},
     {id:"contract",label:"合約",icon:"📑",items:["contracts","docs","contract-search"]},
     {id:"hct",label:"新竹物流",icon:"🚚",items:["hct","hct-claim","hct-bill","hct-report"]},
-    {id:"settings",label:"設定",icon:"⚙️",items:["vendors","users","contract-settings","labor-settings"]},
+    {id:"settings",label:"設定",icon:"⚙️",items:["vendors","users","org","contract-settings","labor-settings"]},
   ].map(g => ({ ...g, nav: navItems.filter(i => (g.items || []).includes(i.id)) })).filter(g => g.link || g.nav.length);
   // 新竹頁沒有這些子頁：在新竹頁點選單項目時切回發票，也不標示目前頁
   const curPage = theme==="hsinchu" ? null : page;
@@ -3312,6 +3313,7 @@ export default function App() {
               {page==="docs"&&canAccess("docs")&&<Docs supa={supa}/>}
               {page==="contract-search"&&canAccess("contract-search")&&<ContractSearch supa={supa}/>}
               {page==="contract-settings"&&canAccess("contract-settings")&&<ContractSettings supa={supa} users={users}/>}
+              {page==="org"&&canAccess("org")&&<Org supa={supa} users={users}/>}
             </>
           )}
         </div>
