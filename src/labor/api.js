@@ -9,9 +9,13 @@ const token = async (supa) => {
 async function req(supa, path, { method = "GET", json, form } = {}) {
   const headers = { Authorization: `Bearer ${await token(supa)}` };
   if (json !== undefined) headers["Content-Type"] = "application/json";
+  // 連線短暫斷掉時自動再試（只限讀取；送出、寄信這類動作不重送，免得做兩次）
+  const waits = method === "GET" ? [1500, 3000] : [];
   let r;
-  try { r = await fetch(LABOR_URL + "/api" + path, { method, headers, body: form || (json !== undefined ? JSON.stringify(json) : undefined) }); }
-  catch { throw new Error("連不到後台系統（mini），請稍後再試"); }
+  for (let i = 0; ; i++) {
+    try { r = await fetch(LABOR_URL + "/api" + path, { method, headers, body: form || (json !== undefined ? JSON.stringify(json) : undefined) }); break; }
+    catch { if (i >= waits.length) throw new Error("連不到後台系統（mini），請稍後再試"); await new Promise((ok) => setTimeout(ok, waits[i])); }
+  }
   if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `後台系統錯誤（${r.status}）`);
   return r;
 }
