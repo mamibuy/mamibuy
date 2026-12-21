@@ -303,7 +303,9 @@ function Archive({ supa, c, scan, mine, onDone, onPrint }) {
     try { setFile({ buf: pdf ? await fs[0].arrayBuffer() : await imagesToPdf(fs), name: pdf ? fs[0].name : `${fs.length} 張圖片` }); }
     catch (err) { alert("❌ " + err.message); input.value = ""; } finally { setBusy(false); }
   };
+  const both = scan && c.seal_mode !== "紙本"; // 電子用印：對方蓋好後回來的檔案
   const go = async () => {
+    if (both && c.status === "待廠商用印" && !confirm("確定這是雙方都用印好的檔案？上傳後就會歸檔，給對方的連結會作廢。")) return;
     setBusy(true);
     try {
       const r = await archiveContract(supa, c.id, scan ? file.buf : null);
@@ -316,17 +318,17 @@ function Archive({ supa, c, scan, mine, onDone, onPrint }) {
   };
   return (
     <div style={S.card}>
-      <h3 style={S.h3}>{mine && c.seal_mode === "紙本" ? "上傳收回的合約" : "歸檔"}</h3>
-      <p style={{ ...S.hint, marginTop: 0 }}>{c.seal_mode === "紙本" ? `${c.status === "待廠商用印" ? "需要對方用印的，請等對方蓋好收回後再上傳。" : ""}請上傳蓋好章的合約掃描檔（PDF，或一到多張 JPG／PNG），系統會在第一頁加上用印單當封面。` : scan ? "請上傳蓋好章的掃描檔（PDF，或一到多張 JPG／PNG），系統會在第一頁加上用印單當封面。" : "會把用印完成的合約檔存進 NAS。"}按「歸檔」後，系統會把檔案存到 NAS「{c.contract_no?.slice(0, 2) || ""}合約」資料夾，歸檔位置自動填好。</p>
+      <h3 style={S.h3}>{both ? "上傳雙方用印的檔案" : mine && c.seal_mode === "紙本" ? "上傳收回的合約" : "歸檔"}</h3>
+      <p style={{ ...S.hint, marginTop: 0 }}>{c.seal_mode === "紙本" ? `${c.status === "待廠商用印" ? "需要對方用印的，請等對方蓋好收回後再上傳。" : ""}請上傳蓋好章的合約掃描檔（PDF，或一到多張 JPG／PNG），系統會在第一頁加上用印單當封面。` : scan ? `${c.status === "待廠商用印" ? "對方如果用 Email、LINE 或紙本把合約給你，不用等對方按連結，直接在這裡上傳。" : ""}請上傳雙方都蓋好章的檔案（PDF，或一到多張 JPG／PNG），系統會在第一頁加上用印單當封面。` : "會把用印完成的合約檔存進 NAS。"}按「{both ? "上傳並歸檔" : "歸檔"}」後，系統會把檔案存到 NAS「{c.contract_no?.slice(0, 2) || ""}合約」資料夾，歸檔位置自動填好。</p>
       {c.seal_mode === "紙本" && <p style={S.hint}>按「歸檔」後會跳出用印單，請列印出來，和紙本合約一起交給行政歸檔卷宗；行政收到後填好鐵櫃位置才算完成。</p>}
       {ready ? <p style={{ ...S.hint, overflowWrap: "anywhere" }}>檔名：{archiveName(c)}</p> : <p style={{ ...S.hint, color: "#C33" }}>還沒取到合約編號和歸檔流水號，取到後才能歸檔。</p>}
       {scan && <div style={{ marginBottom: 12 }}><input type="file" accept="application/pdf,image/jpeg,image/png" multiple disabled={busy} onChange={pick} aria-label="上傳掃描檔" />{file && <span style={{ ...S.hint, marginLeft: 8 }}>已選：{file.name}</span>}</div>}
-      <button style={{ ...S.btn, opacity: ready && (!scan || file) ? 1 : 0.4 }} disabled={busy || !ready || (scan && !file)} onClick={go}>{busy ? "處理中⋯" : "歸檔"}</button>
+      <button style={{ ...S.btn, opacity: ready && (!scan || file) ? 1 : 0.4 }} disabled={busy || !ready || (scan && !file)} onClick={go}>{busy ? "處理中⋯" : both ? "上傳並歸檔" : "歸檔"}</button>
       {nas && <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
         <div style={{ background: "#fff", borderRadius: 16, padding: 24, maxWidth: 380, width: "100%", textAlign: "center" }}>
           <div style={{ fontSize: 30, marginBottom: 8 }}>🔌</div>
           <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>NAS 沒有連上</div>
-          <p style={{ fontSize: 14, color: "#555", lineHeight: 1.7, margin: "0 0 18px" }}>這次沒有歸檔。請聯絡阿寧把 NAS 連上，連好之後再按一次「歸檔」。</p>
+          <p style={{ fontSize: 14, color: "#555", lineHeight: 1.7, margin: "0 0 18px" }}>這次沒有歸檔。請聯絡阿寧把 NAS 連上，連好之後再按一次「{both ? "上傳並歸檔" : "歸檔"}」。</p>
           <button style={S.btn} onClick={() => setNas(false)}>知道了</button>
         </div>
       </div>}
@@ -582,8 +584,8 @@ export default function Contracts({ supa, currentUser }) {
         {estamp?.sha256 && <div style={{ ...S.card, border: "2px solid #15803D" }}><h3 style={S.h3}>電子用印完成</h3><p style={{ ...S.hint, marginTop: 0 }}>這份已鎖定。最後一頁是查驗頁，對方掃碼可以核對檔案有沒有被改過；用印單是內部資料，不會附在裡面。</p><button style={S.btn} disabled={busy} onClick={openStamped}>{BACK(c.party?.mode) ? "下載我方用印的合約" : "下載用印完成的合約"}</button>
           {c.party?.mode === "乙" && <p style={{ ...S.hint, margin: "10px 0 0" }}>只需要我方用印：請把這份檔案轉寄給對方。{mailText(mails.find(m => m.kind === "pdf"), "系統寄給申請人的信")}</p>}</div>}
         {BACK(c.party?.mode) && estamp?.sha256 && <Party supa={supa} c={c} party={party} mails={mails} owner={mine || db.isAdm || currentUser.role === "admin"} busy={busy} onFinal={openFinal} onRenew={email => call("contract_party_renew", { ...args, p_email: email })} />}
-        {(mine || db.isAdm) && c.status === "待廠商用印" && !(c.seal_mode === "紙本" && todo.some(x => x.task === "archive")) && <div style={S.card}><h3 style={S.h3}>{BACK(c.party?.mode) ? "對方改用紙本寄回" : "等廠商用印"}</h3>{BACK(c.party?.mode) && <p style={{ ...S.hint, marginTop: 0 }}>對方如果改成寄回紙本，收到後按這裡，連結會作廢，歸檔時再上傳掃描檔。</p>}<button style={S.btn} disabled={busy} onClick={() => confirm("確定廠商已經用印，合約已經回來？") && call("contract_finish", { ...args, p_action: "廠商已用印", p_text: null })}>廠商已用印</button></div>}
-        {(todo.some(x => x.task === "archive") || (db.isAdm && c.status === "待歸檔")) && <Archive supa={supa} c={c} mine={mine} scan={c.seal_mode !== "電子" || (BACK(c.party?.mode) && party?.status !== "已簽")} onDone={load} onPrint={() => openSlip(c, PRINT_NOTE)} />}
+        {(mine || db.isAdm) && c.status === "待廠商用印" && !BACK(c.party?.mode) && !(c.seal_mode === "紙本" && todo.some(x => x.task === "archive")) && <div style={S.card}><h3 style={S.h3}>等廠商用印</h3><button style={S.btn} disabled={busy} onClick={() => confirm("確定廠商已經用印，合約已經回來？") && call("contract_finish", { ...args, p_action: "廠商已用印", p_text: null })}>廠商已用印</button></div>}
+        {(todo.some(x => x.task === "archive") || (db.isAdm && c.status === "待歸檔") || ((mine || db.isAdm) && c.status === "待廠商用印" && BACK(c.party?.mode))) && <Archive supa={supa} c={c} mine={mine} scan={c.seal_mode !== "電子" || (BACK(c.party?.mode) && party?.status !== "已簽")} onDone={load} onPrint={() => openSlip(c, PRINT_NOTE)} />}
         {(todo.some(x => x.task === "paper") || (db.isAdm && c.status === "待紙本歸檔")) && <PaperFile busy={busy} onFile={loc => call("contract_finish", { ...args, p_action: "紙本歸檔", p_text: loc })} />}
         {mine && c.status === "待紙本歸檔" && !todo.some(x => x.task === "paper") && <div style={S.card}><h3 style={S.h3}>等行政收紙本歸檔</h3><p style={{ ...S.hint, marginTop: 0 }}>{PRINT_NOTE}</p><button style={S.btn2} disabled={busy} onClick={() => openSlip(c, PRINT_NOTE)}>列印用印單</button></div>}
         {mine && c.status === "已歸檔" && <div style={S.card}><button style={S.btn} disabled={busy} onClick={() => call("contract_finish", { ...args, p_action: "簽收", p_text: null })}>簽收</button></div>}
